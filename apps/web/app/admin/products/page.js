@@ -15,7 +15,7 @@ const POR_PAGINA = 20;
 const GRUPOS_STOCK = [
   { value: 'bajo', label: 'Bajo: 0-10', min: -Infinity, max: 10 },
   { value: 'medio', label: 'Medio: 11-40', min: 11, max: 40 },
-  { value: 'alto', label: 'Alto: 41-100', min: 41, max: Infinity },
+  { value: 'alto', label: 'Alto: 41-100+', min: 41, max: Infinity },
 ];
 
 // Minúsculas y sin tildes, para que "camara" encuentre "Cámara".
