@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, apiFetchAll } from '@/lib/api';
 import { formatCOP } from '@/lib/format';
 import AdminHeader from '@/components/admin/AdminHeader';
 
@@ -15,16 +15,15 @@ export default function AdminProductsPage() {
 
   async function load() {
     try {
-      const { items } = await apiFetch('/api/products?limit=60');
-      setProducts(items);
+      setProducts(await apiFetchAll('/api/products'));
     } catch (err) {
       setError(err.message);
     }
   }
 
   useEffect(() => {
-    apiFetch('/api/products?limit=60')
-      .then(({ items }) => setProducts(items))
+    apiFetchAll('/api/products')
+      .then(setProducts)
       .catch((err) => setError(err.message));
   }, []);
 

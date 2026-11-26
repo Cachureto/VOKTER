@@ -62,3 +62,17 @@ export async function apiFetch(path, { method = 'GET', body, token, withCredenti
   }
   return data;
 }
+
+// La API entrega las listas por páginas (máximo 60 por página). Para vistas
+// que necesitan la lista completa (panel admin), pide página tras página
+// hasta tener el total que informa la API.
+export async function apiFetchAll(path, { pageSize = 60, ...opts } = {}) {
+  const sep = path.includes('?') ? '&' : '?';
+  const items = [];
+  for (let page = 1; ; page += 1) {
+    const data = await apiFetch(`${path}${sep}limit=${pageSize}&page=${page}`, opts);
+    items.push(...data.items);
+    if (data.items.length < pageSize || items.length >= (data.total ?? 0)) break;
+  }
+  return items;
+}

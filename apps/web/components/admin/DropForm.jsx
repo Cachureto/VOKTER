@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ImageOff, LoaderCircle, Check } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, apiFetchAll } from '@/lib/api';
 
 // "2026-10-16T20:00:00.000Z" -> "2026-10-16T20:00", lo que acepta <input type="datetime-local">
 function toLocalInput(isoString) {
@@ -31,7 +31,7 @@ export default function DropForm({ initial }) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    apiFetch('/api/products?limit=60').then((r) => setProducts(r.items));
+    apiFetchAll('/api/products').then(setProducts);
   }, []);
 
   function toggle(id) {

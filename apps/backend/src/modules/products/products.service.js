@@ -3,6 +3,8 @@ import { badRequest, notFound } from '../../utils/httpError.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// El id al final desempata: sin él, productos con la misma fecha o precio
+// pueden repetirse o saltarse de una página a otra.
 const ORDER_BY = {
   newest: 'p.created_at DESC',
   price_asc: 'vc.price_cents ASC',
@@ -63,7 +65,7 @@ export async function listProducts({ category, minPrice, maxPrice, q, sort, page
      FROM v_catalog vc
      JOIN products p ON p.id = vc.id
      ${where}
-     ORDER BY ${ORDER_BY[sort]}
+     ORDER BY ${ORDER_BY[sort]}, vc.id
      LIMIT ${push(limit)} OFFSET ${push(offset)}`,
     params,
   );
