@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { ArrowLeft, Plus } from 'lucide-react';
 
-export default function AdminHeader({ title, description, actionHref, actionLabel, backHref }) {
+// `children` va a la izquierda del botón de acción (por ejemplo, un buscador).
+export default function AdminHeader({ title, description, actionHref, actionLabel, backHref, children }) {
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
@@ -16,10 +17,15 @@ export default function AdminHeader({ title, description, actionHref, actionLabe
         <h2 className="font-display text-xl font-semibold tracking-tight">{title}</h2>
         {description && <p className="mt-1 text-sm text-muted">{description}</p>}
       </div>
-      {actionHref && (
-        <Link href={actionHref} className="btn-primary">
-          <Plus size={17} /> {actionLabel}
-        </Link>
+      {(children || actionHref) && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          {children}
+          {actionHref && (
+            <Link href={actionHref} className="btn-primary shrink-0">
+              <Plus size={17} /> {actionLabel}
+            </Link>
+          )}
+        </div>
       )}
     </div>
   );
