@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, BadgeCheck, Package, ShoppingBag, Trash2 } from 'lucide-react';
-import { useCart } from '@/lib/cart-context';
+import { lineKey, useCart } from '@/lib/cart-context';
 import { formatCOP } from '@/lib/format';
 import { QuantityStepper } from '@/components/AddToCartButton';
 
@@ -39,7 +39,7 @@ export default function CartPage() {
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_380px] lg:items-start">
         <ul className="flex flex-col divide-y divide-border rounded-2xl border border-border bg-surface">
           {items.map((item) => (
-            <li key={item.productId} className="flex gap-4 p-4 sm:p-5">
+            <li key={lineKey(item.productId, item.size)} className="flex gap-4 p-4 sm:p-5">
               <Link href={`/products/${item.slug}`} className="product-tile h-24 w-24 shrink-0 sm:h-28 sm:w-28">
                 {item.coverUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -52,10 +52,13 @@ export default function CartPage() {
                     <Link href={`/products/${item.slug}`} className="line-clamp-2 font-medium hover:text-accent">
                       {item.name}
                     </Link>
-                    <p className="mt-1 text-sm text-muted">{formatCOP(item.priceCents)} c/u</p>
+                    <p className="mt-1 text-sm text-muted">
+                      {item.size && <span className="mr-2 font-medium text-foreground">Talla {item.size}</span>}
+                      {formatCOP(item.priceCents)} c/u
+                    </p>
                   </div>
                   <button
-                    onClick={() => removeItem(item.productId)}
+                    onClick={() => removeItem(lineKey(item.productId, item.size))}
                     className="icon-btn h-9 w-9 shrink-0 text-subtle hover:text-danger"
                     aria-label={`Quitar ${item.name}`}
                   >
@@ -67,7 +70,7 @@ export default function CartPage() {
                     size="sm"
                     value={item.quantity}
                     max={item.stock}
-                    onChange={(q) => updateQuantity(item.productId, q)}
+                    onChange={(q) => updateQuantity(lineKey(item.productId, item.size), q)}
                   />
                   <p className="font-display text-lg font-semibold">{formatCOP(item.priceCents * item.quantity)}</p>
                 </div>

@@ -3,6 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 const CartContext = createContext(null);
+
+// Identificador de una línea del carrito (los carritos guardados antes de las
+// tallas no tienen `size` y siguen funcionando).
+export const lineKey = (productId, size) => (size ? `${productId}|${size}` : productId);
 const STORAGE_KEY = 'nova_cart';
 
 export function CartProvider({ children }) {
@@ -34,38 +38,48 @@ export function CartProvider({ children }) {
     }
   }, [items, loaded]);
 
-  const addItem = useCallback((product, quantity = 1) => {
+  // Cada línea del carrito es producto + talla: los mismos tenis en 40 y en 42
+  // son dos líneas, cada una con el stock de su talla.
+  const addItem = useCallback((product, quantity = 1, size = null) => {
+    const key = lineKey(product.id, size);
+    const stock = size
+      ? (product.attributes?.tallas?.find((t) => String(t.talla) === size)?.stock ?? 0)
+      : product.stock;
     setItems((prev) => {
-      const existing = prev.find((i) => i.productId === product.id);
+      const existing = prev.find((i) => lineKey(i.productId, i.size) === key);
       if (existing) {
-        const nextQty = Math.min(existing.quantity + quantity, product.stock);
-        return prev.map((i) => (i.productId === product.id ? { ...i, quantity: nextQty, stock: product.stock } : i));
+        const nextQty = Math.min(existing.quantity + quantity, stock);
+        return prev.map((i) => (lineKey(i.productId, i.size) === key ? { ...i, quantity: nextQty, stock } : i));
       }
       return [
         ...prev,
         {
+          key,
           productId: product.id,
+          size,
           slug: product.slug,
           name: product.name,
           priceCents: product.priceCents,
           coverUrl: product.coverUrl,
-          stock: product.stock,
-          quantity: Math.min(quantity, product.stock),
+          stock,
+          quantity: Math.min(quantity, stock),
         },
       ];
     });
   }, []);
 
-  const updateQuantity = useCallback((productId, quantity) => {
+  const updateQuantity = useCallback((key, quantity) => {
     setItems((prev) =>
       prev
-        .map((i) => (i.productId === productId ? { ...i, quantity: Math.max(0, Math.min(quantity, i.stock)) } : i))
+        .map((i) =>
+          lineKey(i.productId, i.size) === key ? { ...i, quantity: Math.max(0, Math.min(quantity, i.stock)) } : i,
+        )
         .filter((i) => i.quantity > 0),
     );
   }, []);
 
-  const removeItem = useCallback((productId) => {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
+  const removeItem = useCallback((key) => {
+    setItems((prev) => prev.filter((i) => lineKey(i.productId, i.size) !== key));
   }, []);
 
   const clearCart = useCallback(() => setItems([]), []);

@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../../db/pool.js';
-import { conflict, forbidden, notFound } from '../../utils/httpError.js';
+import { badRequest, conflict, forbidden, notFound } from '../../utils/httpError.js';
 
 const mapOrder = (o, items) => ({
   id: o.id,
@@ -17,6 +17,7 @@ const mapOrder = (o, items) => ({
     productId: i.product_id,
     productName: i.product_name,
     quantity: i.quantity,
+    size: i.size ?? null,
     unitPriceCents: Number(i.unit_price_cents),
   })),
 });
@@ -26,19 +27,36 @@ const mapOrder = (o, items) => ({
 // mande el cliente para el precio del pedido.
 export async function createOrder(userId, { items, shippingAddress, shippingCents }) {
   return withTransaction(async (db) => {
-    const productIds = items.map((i) => i.productId);
+    const productIds = [...new Set(items.map((i) => i.productId))];
     const { rows: products } = await db.query(
-      `SELECT id, name, price_cents, stock, is_published
+      `SELECT id, name, price_cents, stock, is_published, attributes
        FROM products WHERE id = ANY($1::uuid[]) FOR UPDATE`,
       [productIds],
     );
     const byId = new Map(products.map((p) => [p.id, p]));
 
+    // Lo pedido por producto y por talla (el mismo tenis puede venir en dos tallas).
+    const pedidoPorProducto = new Map();
+    const pedidoPorTalla = new Map();
     let subtotalCents = 0;
     for (const item of items) {
       const product = byId.get(item.productId);
       if (!product || !product.is_published) throw notFound(`Producto ${item.productId} no disponible`);
-      if (product.stock < item.quantity) throw conflict(`Stock insuficiente para "${product.name}"`);
+      const tallas = Array.isArray(product.attributes?.tallas) ? product.attributes.tallas : null;
+      if (tallas) {
+        if (!item.size) throw badRequest(`Elige una talla para "${product.name}"`);
+        const talla = tallas.find((t) => String(t.talla) === item.size);
+        if (!talla) throw badRequest(`La talla ${item.size} no existe para "${product.name}"`);
+        const clave = `${product.id}|${item.size}`;
+        const total = (pedidoPorTalla.get(clave) ?? 0) + item.quantity;
+        if (talla.stock < total) throw conflict(`Stock insuficiente de "${product.name}" en talla ${item.size}`);
+        pedidoPorTalla.set(clave, total);
+      } else if (item.size) {
+        item.size = undefined;
+      }
+      const total = (pedidoPorProducto.get(product.id) ?? 0) + item.quantity;
+      if (product.stock < total) throw conflict(`Stock insuficiente para "${product.name}"`);
+      pedidoPorProducto.set(product.id, total);
       subtotalCents += Number(product.price_cents) * item.quantity;
     }
 
@@ -53,16 +71,38 @@ export async function createOrder(userId, { items, shippingAddress, shippingCent
     for (const item of items) {
       const product = byId.get(item.productId);
       const { rows } = await db.query(
-        `INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name)
-         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-        [order.id, product.id, item.quantity, product.price_cents, product.name],
+        `INSERT INTO order_items (order_id, product_id, quantity, unit_price_cents, product_name, size)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [order.id, product.id, item.quantity, product.price_cents, product.name, item.size ?? null],
       );
       insertedItems.push(rows[0]);
-      await db.query('UPDATE products SET stock = stock - $1 WHERE id = $2', [item.quantity, product.id]);
+    }
+    for (const product of products) {
+      await descontarStock(db, product, pedidoPorProducto.get(product.id) ?? 0, pedidoPorTalla, -1);
     }
 
     return mapOrder(order, insertedItems);
   });
+}
+
+// Suma (signo 1) o resta (signo -1) unidades al total y, si el producto
+// maneja tallas, a cada talla. `porTalla` es un Map "productId|talla" → cantidad.
+async function descontarStock(db, product, cantidad, porTalla, signo) {
+  if (!cantidad) return;
+  const tallas = Array.isArray(product.attributes?.tallas) ? product.attributes.tallas : null;
+  if (!tallas) {
+    await db.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [signo * cantidad, product.id]);
+    return;
+  }
+  const nuevas = tallas.map((t) => ({
+    ...t,
+    stock: Math.max(0, Number(t.stock) + signo * (porTalla.get(`${product.id}|${t.talla}`) ?? 0)),
+  }));
+  await db.query('UPDATE products SET attributes = $1, stock = $2 WHERE id = $3', [
+    { ...product.attributes, tallas: nuevas },
+    nuevas.reduce((s, t) => s + t.stock, 0),
+    product.id,
+  ]);
 }
 
 async function fetchOrder(orderId) {
@@ -133,9 +173,25 @@ export async function updateOrderStatus(orderId, status) {
 
     // Solo se repone stock al entrar a cancelled/refunded desde un estado que no lo era.
     if (RESTOCK_STATUSES.has(status) && !RESTOCK_STATUSES.has(order.status)) {
-      const { rows: items } = await db.query('SELECT product_id, quantity FROM order_items WHERE order_id = $1', [orderId]);
+      const { rows: items } = await db.query(
+        'SELECT product_id, quantity, size FROM order_items WHERE order_id = $1',
+        [orderId],
+      );
+      const { rows: products } = await db.query(
+        'SELECT id, attributes FROM products WHERE id = ANY($1::uuid[]) FOR UPDATE',
+        [[...new Set(items.map((i) => i.product_id))]],
+      );
+      const porProducto = new Map();
+      const porTalla = new Map();
       for (const item of items) {
-        await db.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [item.quantity, item.product_id]);
+        porProducto.set(item.product_id, (porProducto.get(item.product_id) ?? 0) + item.quantity);
+        if (item.size) {
+          const clave = `${item.product_id}|${item.size}`;
+          porTalla.set(clave, (porTalla.get(clave) ?? 0) + item.quantity);
+        }
+      }
+      for (const product of products) {
+        await descontarStock(db, product, porProducto.get(product.id), porTalla, 1);
       }
     }
 

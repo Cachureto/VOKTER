@@ -52,4 +52,14 @@ export const createProductSchema = z.object({
   images: z.array(image).default([]),
 });
 
-export const updateProductSchema = createProductSchema.partial();
+// Sin los valores por defecto del alta: con .partial() a secas, un PATCH que
+// solo manda { stock } llegaba con attributes = {}, images = [] y
+// description = '', y borraba las tallas, las fotos y la descripción.
+export const updateProductSchema = z.object(
+  Object.fromEntries(
+    Object.entries(createProductSchema.shape).map(([key, field]) => [
+      key,
+      (field instanceof z.ZodDefault ? field.unwrap() : field).optional(),
+    ]),
+  ),
+);

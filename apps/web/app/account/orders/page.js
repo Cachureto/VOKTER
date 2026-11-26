@@ -105,6 +105,7 @@ function OrdersContent() {
                   <li key={item.id} className="flex justify-between gap-4 text-sm">
                     <span className="text-muted">
                       <span className="font-mono text-foreground">{item.quantity}×</span> {item.productName}
+                    {item.size && <span className="text-muted"> · Talla {item.size}</span>}
                     </span>
                     <span className="shrink-0">{formatCOP(item.unitPriceCents * item.quantity)}</span>
                   </li>

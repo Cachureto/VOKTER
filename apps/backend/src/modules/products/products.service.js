@@ -12,6 +12,18 @@ const ORDER_BY = {
   rating: 'vc.avg_rating DESC',
 };
 
+// Productos con tallas (calzado): attributes.tallas = [{ talla, stock }]. El
+// stock total del producto siempre es la suma de las tallas, así el catálogo,
+// el admin y los pedidos nunca se contradicen.
+export function normalizarTallas(attributes) {
+  const tallas = attributes?.tallas;
+  if (!Array.isArray(tallas)) return null;
+  const limpias = tallas
+    .map((t) => ({ talla: String(t?.talla ?? '').trim(), stock: Math.max(0, Math.floor(Number(t?.stock) || 0)) }))
+    .filter((t) => t.talla);
+  return { attributes: { ...attributes, tallas: limpias }, stock: limpias.reduce((s, t) => s + t.stock, 0) };
+}
+
 const mapProduct = (r) => ({
   id: r.id,
   slug: r.slug,
@@ -103,6 +115,8 @@ async function resolveCategoryId(db, categorySlug) {
 }
 
 export async function createProduct(input) {
+  const conTallas = normalizarTallas(input.attributes);
+  if (conTallas) input = { ...input, ...conTallas };
   const productId = await withTransaction(async (db) => {
     const categoryId = await resolveCategoryId(db, input.categorySlug);
     const { rows } = await db.query(
@@ -153,11 +167,20 @@ export async function updateProduct(idOrSlug, input) {
   const isId = UUID_RE.test(idOrSlug);
   const productId = await withTransaction(async (db) => {
     const { rows: existing } = await db.query(
-      `SELECT id FROM products WHERE ${isId ? 'id' : 'slug'} = $1 FOR UPDATE`,
+      `SELECT id, attributes FROM products WHERE ${isId ? 'id' : 'slug'} = $1 FOR UPDATE`,
       [idOrSlug],
     );
     if (!existing[0]) throw notFound('Producto no encontrado');
     const id = existing[0].id;
+
+    // Si llegan tallas, el stock se recalcula con ellas. Si el producto ya
+    // maneja tallas y solo llega `stock`, se ignora: cambiaría el total sin
+    // saber de qué talla.
+    const conTallas = normalizarTallas(input.attributes);
+    if (conTallas) input = { ...input, ...conTallas };
+    else if (input.stock !== undefined && Array.isArray(existing[0].attributes?.tallas)) {
+      input = { ...input, stock: undefined };
+    }
 
     const sets = [];
     const params = [];

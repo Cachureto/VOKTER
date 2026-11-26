@@ -6,6 +6,8 @@ export const createOrderSchema = z.object({
       z.object({
         productId: z.uuid(),
         quantity: z.coerce.number().int().positive().max(20),
+        // Obligatoria solo para productos con tallas (se valida en el servicio).
+        size: z.string().trim().min(1).max(10).optional(),
       }),
     )
     .min(1, 'El pedido debe tener al menos un producto'),

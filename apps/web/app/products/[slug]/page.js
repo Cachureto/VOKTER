@@ -66,7 +66,13 @@ export default async function ProductPage({ params }) {
 
   const images = product.images?.length ? product.images : product.coverUrl ? [{ url: product.coverUrl }] : [];
   const verified = product.authenticityStatus === 'active';
-  const attributes = Object.entries(product.attributes ?? {}).filter(([, v]) => v !== null && v !== '');
+  // Las tallas tienen su propio selector y el estilo va junto a la categoría:
+  // no se repiten en especificaciones.
+  const ETIQUETAS = { referencia: 'Referencia', color: 'Color', ajuste: 'Sistema de ajuste' };
+  const estilo = product.attributes?.estilo;
+  const attributes = Object.entries(product.attributes ?? {}).filter(
+    ([k, v]) => v !== null && v !== '' && k !== 'tallas' && k !== 'estilo',
+  );
 
   return (
     <div className="container-page py-8 sm:py-10">
@@ -94,10 +100,20 @@ export default async function ProductPage({ params }) {
         <ProductGallery images={images} name={product.name} verified={verified} />
 
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <p className="eyebrow">
-            {product.brand ?? 'Vokter'}
-            {product.category ? ` · ${product.category.name}` : ''}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            <p className="eyebrow">
+              {product.brand ?? 'Vokter'}
+              {product.category ? ` · ${product.category.name}` : ''}
+            </p>
+            {estilo && (
+              <Link
+                href={`/catalog?category=${product.category?.slug ?? ''}&q=${encodeURIComponent(estilo)}`}
+                className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-accent hover:bg-accent/20"
+              >
+                {estilo}
+              </Link>
+            )}
+          </div>
           <h1 className="display mt-3 text-3xl leading-tight sm:text-4xl">{product.name}</h1>
 
           <a href="#resenas" className="mt-4 inline-flex items-center gap-2 text-sm text-muted hover:text-foreground">
@@ -149,7 +165,7 @@ export default async function ProductPage({ params }) {
               <dl className="divide-y divide-border rounded-2xl border border-border">
                 {attributes.map(([key, value]) => (
                   <div key={key} className="flex justify-between gap-4 px-4 py-3 text-sm">
-                    <dt className="text-muted capitalize">{key.replaceAll('_', ' ')}</dt>
+                    <dt className="text-muted capitalize">{ETIQUETAS[key] ?? key.replaceAll('_', ' ')}</dt>
                     <dd className="text-right font-medium">
                       {Array.isArray(value)
                         ? value.join(', ')

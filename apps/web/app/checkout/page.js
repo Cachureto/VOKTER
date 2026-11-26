@@ -15,7 +15,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
-import { useCart } from '@/lib/cart-context';
+import { lineKey, useCart } from '@/lib/cart-context';
 import { apiFetch } from '@/lib/api';
 import { formatCOP } from '@/lib/format';
 
@@ -112,7 +112,7 @@ export default function CheckoutPage() {
         method: 'POST',
         token: accessToken,
         body: {
-          items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+          items: items.map((i) => ({ productId: i.productId, quantity: i.quantity, ...(i.size ? { size: i.size } : {}) })),
           shippingAddress: { fullName, phone, address, city },
         },
       });
@@ -404,7 +404,7 @@ export default function CheckoutPage() {
           </h2>
           <ul className="mt-5 flex flex-col gap-4">
             {items.map((item) => (
-              <li key={item.productId} className="flex items-center gap-3">
+              <li key={lineKey(item.productId, item.size)} className="flex items-center gap-3">
                 <div className="relative shrink-0">
                   <div className="product-tile h-14 w-14">
                     {item.coverUrl ? (
@@ -416,7 +416,10 @@ export default function CheckoutPage() {
                     {item.quantity}
                   </span>
                 </div>
-                <p className="line-clamp-2 flex-1 text-sm">{item.name}</p>
+                <p className="line-clamp-2 flex-1 text-sm">
+                  {item.name}
+                  {item.size && <span className="block text-xs text-muted">Talla {item.size}</span>}
+                </p>
                 <p className="text-sm font-medium">{formatCOP(item.priceCents * item.quantity)}</p>
               </li>
             ))}

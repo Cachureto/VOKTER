@@ -81,6 +81,7 @@ export default function AdminOrdersPage() {
                 {o.items.map((i) => (
                   <li key={i.id} className="badge">
                     <span className="font-mono text-foreground">{i.quantity}×</span> {i.productName}
+                    {i.size && <span className="text-muted"> · Talla {i.size}</span>}
                   </li>
                 ))}
               </ul>

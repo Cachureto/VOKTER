@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ImageOff, LoaderCircle } from 'lucide-react';
+import { ImageOff, LoaderCircle, Plus, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { apiFetch } from '@/lib/api';
 import { formatCOP } from '@/lib/format';
+
+const TALLAS_CALZADO = ['36', '37', '38', '39', '40', '41', '42', '43'];
+const ESTILOS = ['Running', 'Deportivo', 'Casual'];
 
 export default function ProductForm({ categories, initial }) {
   const { accessToken } = useAuth();
@@ -21,6 +24,24 @@ export default function ProductForm({ categories, initial }) {
   const [stock, setStock] = useState(initial?.stock ?? 0);
   const [authenticityCode, setAuthenticityCode] = useState(initial?.authenticityCode ?? '');
   const [imageUrl, setImageUrl] = useState(initial?.images?.[0]?.url ?? '');
+  // Calzado: stock por talla y estilo (Running, Casual…). Si el producto maneja
+  // tallas, el stock total se calcula solo con la suma.
+  const tallasIniciales = Array.isArray(initial?.attributes?.tallas) ? initial.attributes.tallas : null;
+  const [conTallas, setConTallas] = useState(Boolean(tallasIniciales));
+  const [tallas, setTallas] = useState(
+    tallasIniciales?.map((t) => ({ talla: String(t.talla), stock: t.stock })) ??
+      TALLAS_CALZADO.map((talla) => ({ talla, stock: 0 })),
+  );
+  const [nuevaTalla, setNuevaTalla] = useState('');
+  const [estilo, setEstilo] = useState(initial?.attributes?.estilo ?? '');
+  const stockTallas = tallas.reduce((s, t) => s + (Number(t.stock) || 0), 0);
+
+  function agregarTalla() {
+    const t = nuevaTalla.trim();
+    if (!t || tallas.some((x) => x.talla === t)) return;
+    setTallas((prev) => [...prev, { talla: t, stock: 0 }]);
+    setNuevaTalla('');
+  }
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
@@ -36,10 +57,20 @@ export default function ProductForm({ categories, initial }) {
       brand: brand || undefined,
       description,
       priceCents: Number(priceCents),
-      stock: Number(stock),
       authenticityCode,
       images: imageUrl ? [{ url: imageUrl }] : [],
     };
+
+    // Solo se tocan los atributos si el producto maneja tallas o estilo, o ya
+    // los tenía; así no se pierden otros atributos guardados.
+    const attributes = { ...(initial?.attributes ?? {}) };
+    if (estilo) attributes.estilo = estilo;
+    else delete attributes.estilo;
+    if (conTallas) attributes.tallas = tallas.map((t) => ({ talla: t.talla, stock: Number(t.stock) || 0 }));
+    else delete attributes.tallas;
+    if (conTallas || estilo || initial?.attributes) body.attributes = attributes;
+    // Con tallas, el backend calcula el total; sin tallas se manda el stock.
+    if (!conTallas) body.stock = Number(stock);
 
     try {
       if (isEdit) {
@@ -129,7 +160,7 @@ export default function ProductForm({ categories, initial }) {
           </div>
           <div>
             <label className="label" htmlFor="stock">
-              Stock
+              Stock {conTallas && <span className="text-subtle">(suma de las tallas)</span>}
             </label>
             <input
               id="stock"
@@ -137,10 +168,85 @@ export default function ProductForm({ categories, initial }) {
               min="0"
               className="input"
               required
-              value={stock}
+              value={conTallas ? stockTallas : stock}
+              readOnly={conTallas}
+              disabled={conTallas}
               onChange={(e) => setStock(e.target.value)}
             />
           </div>
+          <div>
+            <label className="label" htmlFor="estilo">
+              Estilo <span className="text-subtle">(opcional, ej. Running)</span>
+            </label>
+            <select id="estilo" className="input" value={estilo} onChange={(e) => setEstilo(e.target.value)}>
+              <option value="">Sin estilo</option>
+              {[...new Set([...ESTILOS, estilo].filter(Boolean))].map((e) => (
+                <option key={e} value={e}>
+                  {e}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-border p-4">
+          <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[var(--accent)]"
+              checked={conTallas}
+              onChange={(e) => setConTallas(e.target.checked)}
+            />
+            Este producto se vende por tallas
+          </label>
+          {conTallas && (
+            <div className="mt-4">
+              <p className="mb-3 text-xs text-subtle">
+                Unidades disponibles por talla. En 0 la talla aparece tachada en la tienda.
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {tallas.map((t, i) => (
+                  <div key={t.talla} className="flex items-center gap-2 rounded-xl bg-surface-2 py-1.5 pr-1.5 pl-3">
+                    <span className="w-8 font-mono text-sm font-semibold">{t.talla}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      className="input h-9 min-w-0 flex-1 px-2 text-center"
+                      aria-label={`Stock talla ${t.talla}`}
+                      value={t.stock}
+                      onChange={(e) =>
+                        setTallas((prev) => prev.map((x, j) => (j === i ? { ...x, stock: e.target.value } : x)))
+                      }
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setTallas((prev) => prev.filter((_, j) => j !== i))}
+                      className="icon-btn h-8 w-8 shrink-0 text-muted hover:text-danger"
+                      aria-label={`Quitar talla ${t.talla}`}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <input
+                  className="input h-10 w-32"
+                  placeholder="Nueva talla"
+                  value={nuevaTalla}
+                  onChange={(e) => setNuevaTalla(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      agregarTalla();
+                    }
+                  }}
+                />
+                <button type="button" onClick={agregarTalla} className="btn-secondary h-10 px-4">
+                  <Plus size={15} /> Agregar talla
+                </button>
+              </div>
+            </div>
+          )}
         </div>
         <div>
           <label className="label" htmlFor="authenticityCode">
