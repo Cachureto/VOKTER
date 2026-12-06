@@ -18,14 +18,13 @@ import Diagonal from '../src/components/Diagonal';
 import FadeIn from '../src/components/FadeIn';
 import { Pop, SuccessCheck, useCountUp } from '../src/components/Motion';
 import Tap from '../src/components/Tap';
-import { EmptyState } from '../src/components/ui';
+import { EmptyState, Segmented } from '../src/components/ui';
 import { apiFetch } from '../src/lib/api';
 import { useAuth } from '../src/lib/auth-context';
-import { useBetSlip } from '../src/lib/betslip-context';
+import { pagoPosible, useBetSlip } from '../src/lib/betslip-context';
 import { codigoBoleto, formatCOP, formatKickoff, formatNumber, formatOdds } from '../src/lib/format';
 import { rotulo } from '../src/lib/markets';
 import { movimientoReducido } from '../src/lib/motion';
-import { colorEquipo, textoSobre } from '../src/lib/teams';
 import { DORADO } from '../src/theme/colors';
 import { makeStyles, useTheme } from '../src/theme';
 
@@ -50,6 +49,9 @@ export default function Boleto() {
   const [hecha, setHecha] = useState(null);
 
   const valor = Number(slip.stake) || 0;
+  const simples = slip.tipo === 'simples';
+  // Lo que se descuenta del saldo: el valor de la combinada o la suma de las simples.
+  const total = slip.totalStake;
   const ganancia = useCountUp(slip.potentialPayout);
   const cuota = useCountUp(slip.totalOdds);
   // Quitar una selección (o vaciar el boleto) reacomoda la lista con suavidad.
@@ -61,7 +63,10 @@ export default function Boleto() {
   };
   const saldo = wallet?.balanceCop ?? 0;
   const empezados = slip.selections.filter((s) => new Date(s.kickoffAt).getTime() - 60000 <= Date.now());
-  const fueraDeRango = valor < MIN || valor > MAX;
+  const fueraDeRangoValor = (v) => v < MIN || v > MAX;
+  const fueraDeRango = simples
+    ? slip.selections.some((s) => fueraDeRangoValor(Number(slip.stakeDe(s.selectionId)) || 0))
+    : fueraDeRangoValor(valor);
   const cambiarValor = (signo) => {
     const nuevo = Math.min(MAX, Math.max(0, valor + signo * paso(signo > 0 ? valor : valor - 1)));
     slip.setStake(String(nuevo));
@@ -71,16 +76,33 @@ export default function Boleto() {
     setError(null);
     setEnviando(true);
     try {
-      const res = await apiFetch('/bets', {
-        method: 'POST',
-        auth: true,
-        body: {
-          stakeCop: valor,
-          selections: slip.selections.map((s) => ({ selectionId: s.selectionId, odds: s.odds })),
-          acceptOddsChanges: false,
-        },
-      });
-      setHecha(res.bet);
+      if (simples) {
+        // Varias simples en una sola operación: o se registran todas o ninguna.
+        const res = await apiFetch('/bets/singles', {
+          method: 'POST',
+          auth: true,
+          body: {
+            bets: slip.selections.map((s) => ({
+              selectionId: s.selectionId,
+              odds: s.odds,
+              stakeCop: Number(slip.stakeDe(s.selectionId)) || 0,
+            })),
+            acceptOddsChanges: false,
+          },
+        });
+        setHecha(res.bets);
+      } else {
+        const res = await apiFetch('/bets', {
+          method: 'POST',
+          auth: true,
+          body: {
+            stakeCop: valor,
+            selections: slip.selections.map((s) => ({ selectionId: s.selectionId, odds: s.odds })),
+            acceptOddsChanges: false,
+          },
+        });
+        setHecha([res.bet]);
+      }
       setCambiaron(false);
       slip.clear();
       refreshWallet();
@@ -125,18 +147,31 @@ export default function Boleto() {
       <View style={styles.screen}>
         <StatusBar style="dark" />
         <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
-          {encabezado('¡Jugada lista!', `Boleto ${codigoBoleto(hecha.id)}`)}
+          {encabezado(
+            '¡Jugada lista!',
+            hecha.length === 1 ? `Boleto ${codigoBoleto(hecha[0].id)}` : `${hecha.length} boletos registrados`,
+          )}
           <View style={styles.content}>
             <FadeIn style={styles.done}>
               <SuccessCheck />
-              <Text style={styles.doneTitle}>Apuesta registrada</Text>
+              <Text style={styles.doneTitle}>
+                {hecha.length === 1 ? 'Apuesta registrada' : `${hecha.length} apuestas registradas`}
+              </Text>
               <Text style={styles.doneText}>
-                {hecha.type === 'combo' ? `Combinada de ${hecha.legs.length}` : 'Apuesta simple'}
+                {hecha.length > 1
+                  ? 'Apuestas simples'
+                  : hecha[0].type === 'combo'
+                    ? `Combinada de ${hecha[0].legs.length}`
+                    : 'Apuesta simple'}
               </Text>
               <View style={styles.summary}>
-                <Linea k="Apostaste" v={formatCOP(hecha.stakeCop)} />
-                <Linea k="Cuota" v={formatOdds(hecha.totalOdds)} />
-                <Linea k="Te llevas si aciertas" v={formatCOP(hecha.potentialPayoutCop)} fuerte />
+                <Linea k="Apostaste" v={formatCOP(hecha.reduce((t, b) => t + b.stakeCop, 0))} />
+                {hecha.length === 1 && <Linea k="Cuota" v={formatOdds(hecha[0].totalOdds)} />}
+                <Linea
+                  k={hecha.length === 1 ? 'Te llevas si aciertas' : 'Te llevas si aciertas todas'}
+                  v={formatCOP(hecha.reduce((t, b) => t + b.potentialPayoutCop, 0))}
+                  fuerte
+                />
               </View>
             </FadeIn>
             <BigButton
@@ -165,7 +200,7 @@ export default function Boleto() {
               <EmptyState
                 icon="ticket-outline"
                 title="Tu boleto está vacío"
-                text="Toca una cuota en cualquier partido para agregarla. Con varias selecciones de partidos distintos armas una combinada."
+                text="Toca una cuota en cualquier partido para agregarla. Con varias selecciones puedes jugarlas como combinada o como apuestas simples."
               />
             </FadeIn>
             <BigButton label="Ver partidos" icon="flame" onPress={() => router.replace('/partidos')} />
@@ -186,10 +221,10 @@ export default function Boleto() {
     );
   } else if (selfExcluded) {
     boton = <BigButton label="Cuenta en pausa (autoexclusión)" disabled />;
-  } else if (valor > saldo) {
+  } else if (total > saldo) {
     boton = (
       <BigButton
-        label={`Recarga ${formatCOP(valor - saldo)} para apostar`}
+        label={`Recarga ${formatCOP(total - saldo)} para apostar`}
         icon="add"
         onPress={() => router.push({ pathname: '/billetera', params: { tab: 'depositar' } })}
       />
@@ -197,7 +232,13 @@ export default function Boleto() {
   } else {
     boton = (
       <BigButton
-        label={cambiaron ? 'Aceptar cuotas y confirmar' : 'Confirmar jugada'}
+        label={
+          cambiaron
+            ? 'Aceptar cuotas y confirmar'
+            : simples
+              ? `Confirmar ${slip.count} apuestas · ${formatCOP(total)}`
+              : 'Confirmar jugada'
+        }
         icon="flash"
         loading={enviando}
         disabled={fueraDeRango || empezados.length > 0}
@@ -206,7 +247,12 @@ export default function Boleto() {
     );
   }
 
-  const tipo = slip.count === 1 ? 'Apuesta simple' : `Combinada de ${slip.count}`;
+  const subtitulo =
+    slip.tipo === 'simple'
+      ? `Apuesta simple · cuota ${formatOdds(cuota)}`
+      : simples
+        ? `${slip.count} apuestas simples`
+        : `Combinada de ${slip.count} · cuota ${formatOdds(cuota)}`;
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -214,7 +260,7 @@ export default function Boleto() {
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} keyboardShouldPersistTaps="handled">
         {encabezado(
           'Tu jugada',
-          `${tipo} · cuota ${formatOdds(cuota)}`,
+          subtitulo,
           <Tap
             onPress={() => conTransicion(slip.clear)}
             scaleTo={0.9}
@@ -246,6 +292,32 @@ export default function Boleto() {
             </View>
           )}
 
+          {/* ---------- Simples o combinada (como BetPlay / Rushbet) ---------- */}
+          {slip.count > 1 && (
+            <View>
+              <Segmented
+                options={[
+                  { value: 'simples', label: `Simples (${slip.count})` },
+                  { value: 'combinada', label: 'Combinada' },
+                ]}
+                value={simples ? 'simples' : 'combinada'}
+                onChange={(v) => {
+                  if (v === 'combinada' && slip.conflicto) return;
+                  slip.setModo(v);
+                }}
+              />
+              {slip.conflicto && (
+                <View style={[styles.banner, styles.bannerInfo, { marginTop: 10 }]}>
+                  <Ionicons name="git-branch-outline" size={18} color={colors.accent} />
+                  <Text style={styles.bannerText}>
+                    Hay selecciones del mismo partido: no se pueden combinar porque sus resultados dependen entre sí.
+                    Se juegan como apuestas simples.
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
           {/* ---------- Selecciones ---------- */}
           <View style={styles.legs}>
             {slip.selections.map((s, i) => {
@@ -255,8 +327,9 @@ export default function Boleto() {
                 <FadeIn
                   key={s.selectionId}
                   delay={Math.min(i, 5) * 60}
-                  style={[styles.leg, empezo && { borderColor: colors.dangerLine }]}
+                  style={[styles.legWrap, empezo && { borderColor: colors.dangerLine }]}
                 >
+                  <View style={styles.leg}>
                   <Insignia seleccion={s} />
                   <Pressable
                     onPress={() => router.push(`/partido/${s.matchId}`)}
@@ -294,6 +367,14 @@ export default function Boleto() {
                       <Ionicons name="close" size={14} color={colors.muted} />
                     </Tap>
                   </View>
+                  </View>
+                  {simples && (
+                    <StakeSimple
+                      value={slip.stakeDe(s.selectionId)}
+                      odds={s.odds}
+                      onChange={(v) => slip.setStakeDe(s.selectionId, v)}
+                    />
+                  )}
                 </FadeIn>
               );
             })}
@@ -304,10 +385,10 @@ export default function Boleto() {
             <View style={styles.totalStripe} />
             <View style={styles.totalStripe2} />
             <View style={styles.totalRow}>
-              <Text style={styles.totalK}>Tu apuesta</Text>
+              <Text style={styles.totalK}>{simples ? 'Valor para cada apuesta' : 'Tu apuesta'}</Text>
               {user && <Text style={styles.totalK}>Saldo {formatCOP(saldo)}</Text>}
             </View>
-            <View style={[styles.stake, fueraDeRango && valor > 0 && styles.stakeBad]}>
+            <View style={[styles.stake, !simples && fueraDeRango && valor > 0 && styles.stakeBad]}>
               <Text style={styles.currency}>$</Text>
               <TextInput
                 value={valor ? formatNumber(valor) : ''}
@@ -345,19 +426,32 @@ export default function Boleto() {
                 </Tap>
               ))}
             </ScrollView>
+            {simples && (
+              <View style={[styles.totalRow, { marginTop: 12 }]}>
+                <Text style={styles.totalK}>Total apostado ({slip.count} apuestas)</Text>
+                <Text style={styles.totalK}>{formatCOP(total)}</Text>
+              </View>
+            )}
             <View style={styles.win}>
-              <View>
-                <Text style={styles.winK}>Te llevas</Text>
-                <Text style={styles.winOdds}>Cuota {formatOdds(cuota)}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.winK}>{simples ? 'Te llevas si aciertas todas' : 'Te llevas'}</Text>
+                {!simples && <Text style={styles.winOdds}>Cuota {formatOdds(cuota)}</Text>}
               </View>
               <Pop trigger={slip.potentialPayout} scale={1.06}>
-                <Text style={styles.winV}>{formatCOP(Math.round(ganancia))}</Text>
+                {/* Con varias simples la suma puede ser larga: la letra se achica para no salirse. */}
+                <Text
+                  style={[styles.winV, formatCOP(Math.round(ganancia)).length > 9 && styles.winVSm]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {formatCOP(Math.round(ganancia))}
+                </Text>
               </Pop>
             </View>
           </FadeIn>
           {fueraDeRango && (
             <Text style={styles.rangeError}>
-              La apuesta debe estar entre {formatCOP(MIN)} y {formatCOP(MAX)}.
+              {simples ? 'Cada apuesta' : 'La apuesta'} debe estar entre {formatCOP(MIN)} y {formatCOP(MAX)}.
             </Text>
           )}
 
@@ -391,10 +485,9 @@ function Insignia({ seleccion: s }) {
         ? visita
         : null;
   if (equipo) {
-    const color = colorEquipo(equipo);
     return (
-      <View style={[styles.badge, { backgroundColor: color }]}>
-        <Text style={[styles.badgeText, { color: textoSobre(color) }]}>
+      <View style={[styles.badge, styles.badgeTeam]}>
+        <Text style={styles.badgeText}>
           {equipo.replace(/^(atl[ée]tico|deportivo|independiente)\s+/i, '').slice(0, 3).toUpperCase()}
         </Text>
       </View>
@@ -410,6 +503,34 @@ function Insignia({ seleccion: s }) {
 }
 
 /** Botón principal grande, en blanco sobre la app oscura (negro en la clara). */
+/** Valor de una apuesta simple dentro de su tarjeta, con lo que se ganaría. */
+function StakeSimple({ value, odds, onChange }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const v = Number(value) || 0;
+  const mal = v < MIN || v > MAX;
+  return (
+    <View style={styles.stakeRow}>
+      <View style={[styles.stakeBox, mal && styles.stakeBoxBad]}>
+        <Text style={styles.stakeCur}>$</Text>
+        <TextInput
+          value={v ? formatNumber(v) : ''}
+          onChangeText={(t) => onChange(t.replace(/\D/g, '').slice(0, 9))}
+          keyboardType="number-pad"
+          placeholder="0"
+          placeholderTextColor={colors.subtle}
+          style={styles.stakeInput}
+          accessibilityLabel="Valor de esta apuesta en pesos"
+        />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.stakeWinK}>Ganas</Text>
+        <Text style={styles.stakeWinV}>{formatCOP(pagoPosible(v, odds))}</Text>
+      </View>
+    </View>
+  );
+}
+
 function BigButton({ label, icon, onPress, loading, disabled }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -475,11 +596,7 @@ const useStyles = makeStyles((colors) => ({
   bannerText: { flex: 1, color: colors.foreground, fontSize: 13.5, lineHeight: 19 },
   // ---- selecciones ----
   legs: { gap: 10 },
-  leg: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
+  legWrap: {
     borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
@@ -490,8 +607,46 @@ const useStyles = makeStyles((colors) => ({
     shadowOffset: { width: 0, height: 8 },
     elevation: 6,
   },
+  leg: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  stakeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 14,
+    marginBottom: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  stakeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    width: 130,
+    height: 40,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface2,
+  },
+  stakeBoxBad: { borderColor: colors.danger },
+  stakeCur: { color: colors.muted, fontSize: 15, fontWeight: '700' },
+  stakeInput: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.foreground,
+    fontSize: 15,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 0,
+  },
+  stakeWinK: { color: colors.muted, fontSize: 11.5, fontWeight: '600', textAlign: 'right' },
+  stakeWinV: { color: colors.accent, fontSize: 15, fontWeight: '800', textAlign: 'right', fontVariant: ['tabular-nums'] },
+  bannerInfo: { backgroundColor: colors.surface, borderColor: colors.accentLine },
   badge: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { fontSize: 12.5, fontWeight: '900', letterSpacing: 0.2 },
+  badgeTeam: { backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.border },
+  badgeText: { color: colors.foreground, fontSize: 12.5, fontWeight: '900', letterSpacing: 0.2 },
   legLabel: { color: colors.foreground, fontSize: 15.5, fontWeight: '700' },
   legMatch: { color: colors.muted, fontSize: 12.5, marginTop: 2 },
   legTime: { color: colors.subtle, fontSize: 12, marginTop: 1 },
@@ -576,6 +731,7 @@ const useStyles = makeStyles((colors) => ({
   quickTextOn: { color: DORADO.fondo },
   win: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 14, gap: 10 },
   winK: { color: DORADO.texto, fontSize: 13.5, fontWeight: '700' },
+  winVSm: { fontSize: 24, lineHeight: 28 },
   winOdds: { color: DORADO.texto, opacity: 0.7, fontSize: 12, fontWeight: '600', marginTop: 1 },
   winV: {
     color: DORADO.texto,

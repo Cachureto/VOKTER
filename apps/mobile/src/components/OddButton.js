@@ -174,30 +174,34 @@ export const OddBar = memo(function OddBar({ match, market, selection, probabili
       accessibilityState={{ selected: elegido, disabled: !abierto }}
       accessibilityLabel={`${selection.label}, ${Math.round(probabilidad * 100)} por ciento, cuota ${formatOdds(selection.odds)}`}
     >
-      <Animated.View style={[styles.bar, { borderColor: borde, backgroundColor: fondo, transform: [{ scale: pop }] }]}>
-        <Animated.View
-          style={[
-            styles.fill,
-            {
-              backgroundColor: relleno,
-              width: ancho.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
-            },
-          ]}
-        />
-        <Text style={styles.barLabel} numberOfLines={1}>
-          {selection.label}
-        </Text>
-        <Text style={styles.barPct}>{Math.round(probabilidad * 100)}%</Text>
-        {abierto || resultado ? (
-          <View style={[styles.oddsRow, styles.barOdds]}>
-            <Flecha subio={subio} colors={colors} />
-            <Text style={[styles.barOddsText, elegido && { color: colors.accent }, !abierto && styles.oddsOff]}>
-              {formatOdds(selection.odds)}
-            </Text>
-          </View>
-        ) : (
-          <Ionicons name="lock-closed" size={14} color={colors.subtle} style={styles.barOdds} />
-        )}
+      {/* El salto (hilo nativo) y los colores (JS) van en vistas distintas:
+          React Native no permite mezclar los dos en la misma vista. */}
+      <Animated.View style={{ transform: [{ scale: pop }] }}>
+        <Animated.View style={[styles.bar, { borderColor: borde, backgroundColor: fondo }]}>
+          <Animated.View
+            style={[
+              styles.fill,
+              {
+                backgroundColor: relleno,
+                width: ancho.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }),
+              },
+            ]}
+          />
+          <Text style={styles.barLabel} numberOfLines={1}>
+            {selection.label}
+          </Text>
+          <Text style={styles.barPct}>{Math.round(probabilidad * 100)}%</Text>
+          {abierto || resultado ? (
+            <View style={[styles.oddsRow, styles.barOdds]}>
+              <Flecha subio={subio} colors={colors} />
+              <Text style={[styles.barOddsText, elegido && { color: colors.accent }, !abierto && styles.oddsOff]}>
+                {formatOdds(selection.odds)}
+              </Text>
+            </View>
+          ) : (
+            <Ionicons name="lock-closed" size={14} color={colors.subtle} style={styles.barOdds} />
+          )}
+        </Animated.View>
       </Animated.View>
     </Tap>
   );

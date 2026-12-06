@@ -14,7 +14,8 @@ import { EmptyState, ErrorNotice } from '../../src/components/ui';
 import { useBetSlip } from '../../src/lib/betslip-context';
 import { formatDate, formatTime } from '../../src/lib/format';
 import { MERCADOS } from '../../src/lib/markets';
-import { colorEquipo, nombreCorto, probabilidades } from '../../src/lib/teams';
+import { nombreCorto, probabilidades } from '../../src/lib/teams';
+import { DORADO } from '../../src/theme/colors';
 import { useFetch } from '../../src/lib/use-fetch';
 import { makeStyles, useTheme } from '../../src/theme';
 
@@ -164,14 +165,14 @@ export default function Partido() {
             )}
             <View style={styles.names}>
               <View style={styles.side}>
-                <Escudo team={m.home} size={34} />
+                <Escudo team={m.home} size={60} />
                 <Text style={styles.teamName} numberOfLines={1}>
                   {nombreCorto(m.home)}
                 </Text>
                 <Text style={styles.sideLabel}>Local</Text>
               </View>
               <View style={[styles.side, styles.sideRight]}>
-                <Escudo team={m.away} size={34} />
+                <Escudo team={m.away} size={60} />
                 <Text style={[styles.teamName, styles.right]} numberOfLines={1}>
                   {nombreCorto(m.away)}
                 </Text>
@@ -259,25 +260,14 @@ function Hero({ match, alto, children }) {
   const styles = useStyles();
   const { isLight } = useTheme();
   const { width } = useWindowDimensions();
-  const local = colorEquipo(match.home.name);
-  const visita = colorEquipo(match.away.name);
   const franjas = 24;
   return (
     <View style={[styles.hero, isLight && styles.heroLight, { minHeight: alto }]}>
+      {/* Fondo de la marca: brillo dorado arriba y una franja diagonal tenue. */}
       <View
-        style={[
-          styles.blob,
-          { backgroundColor: local, width: width * 1.3, height: alto * 0.9, left: -width * 0.55, top: -alto * 0.25 },
-        ]}
+        style={[styles.glow, { width: width * 1.1, height: width * 1.1, borderRadius: width, top: -width * 0.72 }]}
       />
-      <View
-        style={[
-          styles.blob,
-          { backgroundColor: visita, width: width * 1.3, height: alto * 0.9, right: -width * 0.55, top: alto * 0.12 },
-        ]}
-      />
-      {/* Velo para que el blanco del marcador se lea sobre cualquier color. */}
-      <View style={styles.veil} />
+      <View style={[styles.stripe, { left: width * 0.62, height: alto * 1.4 }]} />
       {/* Fundido hacia el fondo de la pantalla. */}
       <View style={[styles.fade, { height: 120 }]}>
         {Array.from({ length: franjas }).map((_, i) => (
@@ -379,8 +369,15 @@ const useStyles = makeStyles((colors) => ({
   hero: { overflow: 'hidden', backgroundColor: OSCURO },
   // En el tema claro el marcador sigue oscuro y se recorta con esquinas.
   heroLight: { borderBottomLeftRadius: 32, borderBottomRightRadius: 32 },
-  blob: { position: 'absolute', borderRadius: 999, opacity: 0.6, transform: [{ rotate: '-18deg' }] },
-  veil: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.28, backgroundColor: OSCURO },
+  glow: { position: 'absolute', alignSelf: 'center', backgroundColor: DORADO.fondo, opacity: 0.1 },
+  stripe: {
+    position: 'absolute',
+    top: -40,
+    width: 54,
+    backgroundColor: DORADO.fondo,
+    opacity: 0.07,
+    transform: [{ rotate: '24deg' }],
+  },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   heroBody: { alignItems: 'center', paddingHorizontal: 24, paddingBottom: 70 },
   statePill: {

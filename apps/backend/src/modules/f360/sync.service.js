@@ -281,10 +281,19 @@ async function cotizarConModelo() {
 }
 
 async function aplicarCuotasDelProveedor(prov, ligaProviderId, ligaId) {
-  const dia = (d) =>
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date(Date.now() + d * 864e5));
+  // Cada día (hora de Colombia) que tenga partidos por jugar en las próximas
+  // dos semanas: una consulta por día en vez de solo hoy y mañana, así todos
+  // los partidos del calendario llevan las cuotas reales de las casas de apuestas.
+  const { rows: dias } = await query(
+    `SELECT DISTINCT to_char(kickoff_at AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS fecha
+       FROM f360_matches
+      WHERE league_id = $1 AND status = 'scheduled'
+        AND kickoff_at > now() AND kickoff_at < now() + INTERVAL '15 days'
+      ORDER BY 1`,
+    [ligaId],
+  );
   let aplicadas = 0;
-  for (const fecha of [dia(0), dia(1)]) {
+  for (const { fecha } of dias) {
     const mapa = await prov.cuotas(ligaProviderId, fecha);
     if (mapa.size === 0) continue;
     const { rows } = await query(

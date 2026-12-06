@@ -69,7 +69,7 @@ function erroresDe(cuerpo) {
 }
 
 export function crearApiFootball({ contarConsulta }) {
-  async function pedir(ruta, params) {
+  async function pedir(ruta, params, { completo = false } = {}) {
     await contarConsulta();
     const url = new URL(ruta, env.API_FOOTBALL_URL);
     for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, String(v));
@@ -81,7 +81,7 @@ export function crearApiFootball({ contarConsulta }) {
     if (!res.ok) throw new ErrorProveedor(`API-Football respondió ${res.status}`);
     const error = erroresDe(cuerpo);
     if (error) throw new ErrorProveedor(`API-Football: ${error}`);
-    return cuerpo?.response ?? [];
+    return completo ? cuerpo : (cuerpo?.response ?? []);
   }
 
   const traducir = (f) => {
@@ -166,7 +166,18 @@ export function crearApiFootball({ contarConsulta }) {
      * Devuelve Map(idPartido → [{ type, line, selections: [{ code, label, odds }] }]).
      */
     async cuotas(ligaId, fecha) {
-      const filas = await pedir('/odds', { league: ligaId, season: env.F360_TEMPORADA, date: fecha });
+      // La respuesta viene por páginas de 10 partidos: se piden todas (con
+      // un tope por si acaso), así no se pierden partidos en días cargados.
+      const filas = [];
+      for (let pagina = 1; pagina <= 5; pagina++) {
+        const cuerpo = await pedir(
+          '/odds',
+          { league: ligaId, season: env.F360_TEMPORADA, date: fecha, page: pagina > 1 ? pagina : null },
+          { completo: true },
+        );
+        filas.push(...(cuerpo?.response ?? []));
+        if (!cuerpo?.paging || cuerpo.paging.current >= cuerpo.paging.total) break;
+      }
       const mapa = new Map();
       for (const fila of filas) {
         const apuestas = fila.bookmakers?.[0]?.bets ?? [];

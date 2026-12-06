@@ -40,7 +40,7 @@ export default function BetSlipBar() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { count, totalOdds, potentialPayout } = useBetSlip();
+  const { count, totalOdds, potentialPayout, tipo, totalStake } = useBetSlip();
   const ganancia = useCountUp(potentialPayout);
   const cuota = useCountUp(totalOdds);
   const visible = count > 0 && !OCULTA_EN.some((r) => pathname.startsWith(r));
@@ -73,15 +73,19 @@ export default function BetSlipBar() {
         scaleTo={0.97}
         style={styles.bar}
         accessibilityRole="button"
-        accessibilityLabel={`Ver boleto: ${count} selecciones, cuota ${formatOdds(totalOdds)}`}
+        accessibilityLabel={`Ver boleto: ${count} selecciones`}
       >
         <Pop trigger={count} scale={1.35} style={styles.count}>
           <Text style={styles.countText}>{count}</Text>
         </Pop>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.title}>{count === 1 ? 'Apuesta simple' : `Combinada de ${count}`}</Text>
+          <Text style={styles.title}>
+            {tipo === 'simple' ? 'Apuesta simple' : tipo === 'simples' ? `${count} apuestas simples` : `Combinada de ${count}`}
+          </Text>
           <Text style={styles.sub} numberOfLines={1}>
-            Cuota {formatOdds(cuota)} · Ganas {formatCOP(Math.round(ganancia))}
+            {tipo === 'simples'
+              ? `Total ${formatCOP(totalStake)} · Hasta ${formatCOP(Math.round(ganancia))}`
+              : `Cuota ${formatOdds(cuota)} · Ganas ${formatCOP(Math.round(ganancia))}`}
           </Text>
         </View>
         <Text style={styles.cta}>Ver boleto</Text>

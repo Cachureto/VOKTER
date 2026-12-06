@@ -10,76 +10,136 @@ const CIERRE_ANTES_DEL_INICIO_MS = 60 * 1000;
 
 const redondear = (n) => Math.round(n * 100) / 100;
 
+/**
+ * Lee y valida las selecciones dentro de la transacción: que existan, que el
+ * mercado siga abierto, que el partido no haya empezado y que la cuota sea la
+ * que vio el usuario. Devuelve las filas y las cuotas que cambiaron.
+ *
+ * `unoPorPartido`: en una combinada no se permiten dos selecciones del mismo
+ * partido (sus resultados dependen entre sí, como "2-1" y "gana el local").
+ * En apuestas simples sí, porque cada una se paga por separado.
+ */
+async function leerSelecciones(db, selections, { unoPorPartido }) {
+  const ids = selections.map((s) => s.selectionId);
+  const { rows } = await db.query(
+    `SELECT s.id, s.odds, s.label, s.code, mk.id AS market_id, mk.type, mk.line, mk.status AS market_status,
+            m.id AS match_id, m.status AS match_status, m.kickoff_at,
+            ht.name AS home, at.name AS away
+       FROM f360_selections s
+       JOIN f360_markets mk ON mk.id = s.market_id
+       JOIN f360_matches m  ON m.id = mk.match_id
+       JOIN f360_teams ht   ON ht.id = m.home_team_id
+       JOIN f360_teams at   ON at.id = m.away_team_id
+      WHERE s.id = ANY($1::int[])
+      FOR SHARE OF s, mk, m`,
+    [ids],
+  );
+  if (rows.length !== new Set(ids).size) throw badRequest('Alguna selección ya no existe. Actualiza el boleto.');
+
+  const porPartido = new Set();
+  const porMercado = new Set();
+  const cambios = [];
+  for (const pedida of selections) {
+    const sel = rows.find((r) => r.id === pedida.selectionId);
+    const partido = `${sel.home} vs ${sel.away}`;
+    if (unoPorPartido && porPartido.has(sel.match_id)) {
+      throw badRequest(
+        `No se pueden combinar dos selecciones del mismo partido (${partido}). Apuéstalas como simples.`,
+      );
+    }
+    porPartido.add(sel.match_id);
+    // Dos opciones del mismo mercado (p. ej. "Ambos marcan: Sí" y "No") nunca
+    // se aceptan, ni en simples: una de las dos pierde seguro.
+    if (porMercado.has(sel.market_id)) {
+      throw badRequest(`Solo puedes elegir una opción por mercado (${partido}).`);
+    }
+    porMercado.add(sel.market_id);
+    if (sel.market_status !== 'open' || sel.match_status !== 'scheduled') {
+      throw conflict(`El mercado de ${partido} ya no acepta apuestas.`);
+    }
+    if (new Date(sel.kickoff_at).getTime() - Date.now() < CIERRE_ANTES_DEL_INICIO_MS) {
+      throw conflict(`${partido} ya empezó o está por empezar: no se aceptan más apuestas.`);
+    }
+    if (Number(sel.odds) !== redondear(pedida.odds)) {
+      cambios.push({ selectionId: sel.id, before: pedida.odds, now: Number(sel.odds), label: sel.label, match: partido });
+    }
+  }
+  return { rows, cambios };
+}
+
+// Las cuotas se mueven. Nunca se cobra a una cuota que el usuario no vio.
+function exigirCuotasVistas(cambios, acceptOddsChanges) {
+  if (cambios.length > 0 && !acceptOddsChanges) {
+    const e = conflict('Algunas cuotas cambiaron. Revísalas antes de confirmar.');
+    e.details = cambios;
+    throw e;
+  }
+}
+
+/** Crea un boleto con sus selecciones y cobra el valor. */
+async function crearBoleto(db, userId, stakeCop, filas) {
+  const cuotaTotal = redondear(filas.reduce((c, r) => c * Number(r.odds), 1));
+  if (cuotaTotal > 1000) throw badRequest('La cuota total no puede superar 1.000');
+  const pagoPosible = pagoEnPesos(stakeCop, cuotaTotal);
+  if (pagoPosible > LIMITES.pagoMax) {
+    throw badRequest(`La ganancia posible no puede superar $${LIMITES.pagoMax.toLocaleString('es-CO')}. Baja el valor apostado.`);
+  }
+  const { rows: bets } = await db.query(
+    `INSERT INTO f360_bets (user_id, stake_cop, total_odds, potential_payout_cop)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [userId, stakeCop, cuotaTotal, pagoPosible],
+  );
+  const betId = bets[0].id;
+  for (const r of filas) {
+    await db.query(`INSERT INTO f360_bet_legs (bet_id, selection_id, match_id, odds) VALUES ($1, $2, $3, $4)`, [
+      betId,
+      r.id,
+      r.match_id,
+      r.odds,
+    ]);
+  }
+  // Si el saldo no alcanza, `mover` lanza y la transacción entera se revierte:
+  // no queda un boleto sin cobrar.
+  const { saldo } = await mover(db, userId, { type: 'stake', amountCop: stakeCop, betId });
+  return { betId, saldo };
+}
+
+/** Apuesta simple (una selección) o combinada (varias, de partidos distintos). */
 export async function apostar(userId, { stakeCop, selections, acceptOddsChanges }) {
   const user = await getUser(userId);
   exigirHabilitado(user, 'apostar');
 
   return withTransaction(async (db) => {
-    const ids = selections.map((s) => s.selectionId);
-    const { rows } = await db.query(
-      `SELECT s.id, s.odds, s.label, s.code, mk.id AS market_id, mk.type, mk.line, mk.status AS market_status,
-              m.id AS match_id, m.status AS match_status, m.kickoff_at,
-              ht.name AS home, at.name AS away
-         FROM f360_selections s
-         JOIN f360_markets mk ON mk.id = s.market_id
-         JOIN f360_matches m  ON m.id = mk.match_id
-         JOIN f360_teams ht   ON ht.id = m.home_team_id
-         JOIN f360_teams at   ON at.id = m.away_team_id
-        WHERE s.id = ANY($1::int[])
-        FOR SHARE OF s, mk, m`,
-      [ids],
-    );
-    if (rows.length !== new Set(ids).size) throw badRequest('Alguna selección ya no existe. Actualiza el boleto.');
-
-    const porPartido = new Set();
-    const cambios = [];
-    for (const pedida of selections) {
-      const sel = rows.find((r) => r.id === pedida.selectionId);
-      const partido = `${sel.home} vs ${sel.away}`;
-      if (porPartido.has(sel.match_id)) {
-        throw badRequest(`Solo puedes elegir una opción por partido en el boleto (${partido}).`);
-      }
-      porPartido.add(sel.match_id);
-      if (sel.market_status !== 'open' || sel.match_status !== 'scheduled') {
-        throw conflict(`El mercado de ${partido} ya no acepta apuestas.`);
-      }
-      if (new Date(sel.kickoff_at).getTime() - Date.now() < CIERRE_ANTES_DEL_INICIO_MS) {
-        throw conflict(`${partido} ya empezó o está por empezar: no se aceptan más apuestas.`);
-      }
-      if (Number(sel.odds) !== redondear(pedida.odds)) {
-        cambios.push({ selectionId: sel.id, before: pedida.odds, now: Number(sel.odds), label: sel.label, match: partido });
-      }
-    }
-    // Las cuotas se mueven. Nunca se cobra a una cuota que el usuario no vio.
-    if (cambios.length > 0 && !acceptOddsChanges) {
-      const e = conflict('Algunas cuotas cambiaron. Revísalas antes de confirmar.');
-      e.details = cambios;
-      throw e;
-    }
-
-    const cuotaTotal = redondear(rows.reduce((c, r) => c * Number(r.odds), 1));
-    if (cuotaTotal > 1000) throw badRequest('La cuota total no puede superar 1.000');
-    const pagoPosible = pagoEnPesos(stakeCop, cuotaTotal);
-    if (pagoPosible > LIMITES.pagoMax) {
-      throw badRequest(`La ganancia posible no puede superar $${LIMITES.pagoMax.toLocaleString('es-CO')}. Baja el valor apostado.`);
-    }
-
-    const { rows: bets } = await db.query(
-      `INSERT INTO f360_bets (user_id, stake_cop, total_odds, potential_payout_cop)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      [userId, stakeCop, cuotaTotal, pagoPosible],
-    );
-    const betId = bets[0].id;
-    for (const r of rows) {
-      await db.query(
-        `INSERT INTO f360_bet_legs (bet_id, selection_id, match_id, odds) VALUES ($1, $2, $3, $4)`,
-        [betId, r.id, r.match_id, r.odds],
-      );
-    }
-    // Si el saldo no alcanza, `mover` lanza y la transacción entera se revierte:
-    // no queda un boleto sin cobrar.
-    const { saldo } = await mover(db, userId, { type: 'stake', amountCop: stakeCop, betId });
+    const { rows, cambios } = await leerSelecciones(db, selections, { unoPorPartido: true });
+    exigirCuotasVistas(cambios, acceptOddsChanges);
+    const { betId, saldo } = await crearBoleto(db, userId, stakeCop, rows);
     return { bet: await boletoPorId(db, betId), balanceCop: saldo };
+  });
+}
+
+/**
+ * Varias apuestas simples de una vez, cada una con su valor, como el boleto
+ * de BetPlay o Rushbet en modo "Simples". Pueden ser del mismo partido. Todo
+ * en una transacción: o se registran todas, o ninguna.
+ */
+export async function apostarSimples(userId, { bets, acceptOddsChanges }) {
+  const user = await getUser(userId);
+  exigirHabilitado(user, 'apostar');
+
+  return withTransaction(async (db) => {
+    const { rows, cambios } = await leerSelecciones(db, bets, { unoPorPartido: false });
+    exigirCuotasVistas(cambios, acceptOddsChanges);
+    const ids = [];
+    let saldo = null;
+    for (const b of bets) {
+      const fila = rows.find((r) => r.id === b.selectionId);
+      const r = await crearBoleto(db, userId, b.stakeCop, [fila]);
+      ids.push(r.betId);
+      saldo = r.saldo;
+    }
+    const boletos = [];
+    for (const id of ids) boletos.push(await boletoPorId(db, id));
+    return { bets: boletos, balanceCop: saldo };
   });
 }
 

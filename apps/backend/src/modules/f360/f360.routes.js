@@ -98,6 +98,10 @@ router.post('/account/verify', requireF360, async (req, res) => {
 router.post('/bets', requireF360, limiteDinero, validate({ body: s.placeBetSchema }), async (req, res) => {
   res.status(201).json(await apuestas.apostar(req.f360.userId, req.valid.body));
 });
+// Varias simples a la vez (pueden ser del mismo partido).
+router.post('/bets/singles', requireF360, limiteDinero, validate({ body: s.placeSinglesSchema }), async (req, res) => {
+  res.status(201).json(await apuestas.apostarSimples(req.f360.userId, req.valid.body));
+});
 router.get('/bets', requireF360, validate({ query: s.betsQuery }), async (req, res) => {
   res.json({ items: await apuestas.misBoletos(req.f360.userId, req.valid.query) });
 });

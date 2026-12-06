@@ -95,6 +95,21 @@ export const placeBetSchema = z.object({
   acceptOddsChanges: z.boolean().default(false),
 });
 
+export const placeSinglesSchema = z.object({
+  bets: z
+    .array(
+      z.object({
+        selectionId: z.coerce.number().int().positive(),
+        odds: z.coerce.number().min(1.01),
+        stakeCop: pesos(LIMITES.apuestaMin, LIMITES.apuestaMax, 'Cada apuesta'),
+      }),
+    )
+    .min(1, 'Agrega al menos una selección')
+    .max(LIMITES.seleccionesMax, `Máximo ${LIMITES.seleccionesMax} apuestas a la vez`)
+    .refine((l) => new Set(l.map((b) => b.selectionId)).size === l.length, 'Hay una selección repetida'),
+  acceptOddsChanges: z.boolean().default(false),
+});
+
 export const betsQuery = z.object({
   status: z.enum(['open', 'settled', 'all']).default('all'),
   limit: z.coerce.number().int().min(1).max(100).default(30),

@@ -4,52 +4,44 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { resolveImage } from '../lib/api';
 import { formatKickoff } from '../lib/format';
-import { colorEquipo, nombreCorto, siglas, textoSobre } from '../lib/teams';
+import { nombreCorto, siglas } from '../lib/teams';
+import { DORADO } from '../theme/colors';
 import { makeStyles, useTheme } from '../theme';
 import { LiveDot } from './Motion';
 import OddButton from './OddButton';
 import Tap from './Tap';
 
 /**
- * Insignia del equipo: placa redondeada teñida con el color del club y sus
- * siglas. Si el proveedor trae escudo, se muestra el escudo.
+ * Escudo del equipo. API-Football trae el escudo oficial; si falta, se
+ * muestran las siglas sobre una placa neutra (sin colores del equipo).
  */
-export function Escudo({ team, size = 40 }) {
+export function Escudo({ team, size = 40, plate = true }) {
   const styles = useStyles();
   const uri = resolveImage(team.logoUrl);
-  const color = colorEquipo(team.name);
   const radio = Math.round(size * 0.32);
   if (uri) {
     return (
-      <View style={[styles.badge, { width: size, height: size, borderRadius: radio }]}>
-        <Image source={{ uri }} style={{ width: size * 0.72, height: size * 0.72 }} resizeMode="contain" />
+      <View
+        style={[
+          plate ? styles.badge : styles.badgeBare,
+          { width: size, height: size, borderRadius: plate ? radio : 0 },
+        ]}
+      >
+        <Image
+          source={{ uri }}
+          style={{ width: size * (plate ? 0.74 : 1), height: size * (plate ? 0.74 : 1) }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
       </View>
     );
   }
   const texto = siglas(team);
   return (
-    <View
-      style={[
-        styles.badge,
-        { width: size, height: size, borderRadius: radio, backgroundColor: `${color}2e`, borderColor: `${color}66` },
-      ]}
-    >
-      <Text style={[styles.badgeText, { fontSize: size * (texto.length > 3 ? 0.24 : 0.3), color: claro(color) }]}>
-        {texto}
-      </Text>
+    <View style={[styles.badge, { width: size, height: size, borderRadius: radio }]}>
+      <Text style={[styles.badgeText, { fontSize: size * (texto.length > 3 ? 0.24 : 0.3) }]}>{texto}</Text>
     </View>
   );
-}
-
-// Los colores muy oscuros no se leen como texto sobre el fondo oscuro.
-function claro(hex) {
-  return textoSobre(hex) === '#ffffff' ? mezclar(hex, '#ffffff', 0.45) : hex;
-}
-function mezclar(a, b, t) {
-  const pa = parseInt(a.slice(1), 16);
-  const pb = parseInt(b.slice(1), 16);
-  const c = [16, 8, 0].map((s) => Math.round(((pa >> s) & 255) * (1 - t) + ((pb >> s) & 255) * t));
-  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function estadoTexto(match) {
@@ -74,15 +66,22 @@ function Cuotas({ match, styles }) {
 }
 
 /**
- * Tarjeta grande del carrusel: arriba los colores de los dos equipos partidos
- * en diagonal con sus nombres, abajo la liga y las cuotas.
+ * Tarjeta grande del carrusel: los dos escudos enfrentados sobre el fondo de
+ * la marca, con la hora (o el marcador) al centro; abajo la liga y las cuotas.
  */
 export const MatchHeroCard = memo(function MatchHeroCard({ match, width = 290 }) {
   const styles = useStyles();
   const router = useRouter();
   const enVivo = match.status === 'live';
-  const cLocal = colorEquipo(match.home.name);
-  const cVisita = colorEquipo(match.away.name);
+
+  const lado = (team) => (
+    <View style={styles.heroSide}>
+      <Escudo team={team} size={54} />
+      <Text style={styles.heroName} numberOfLines={1}>
+        {nombreCorto(team)}
+      </Text>
+    </View>
+  );
 
   return (
     <Tap
@@ -92,33 +91,27 @@ export const MatchHeroCard = memo(function MatchHeroCard({ match, width = 290 })
       accessibilityRole="button"
       accessibilityLabel={`${match.home.name} contra ${match.away.name}`}
     >
-      <View style={[styles.split, { backgroundColor: cLocal }]}>
-        {/* Mitad del visitante con el borde inclinado. */}
-        <View style={[styles.splitAway, { backgroundColor: cVisita, left: width * 0.52 }]} />
-        {/* Sombra inferior para que los nombres se lean sobre cualquier color. */}
-        <View style={styles.shade} />
-        <View style={styles.pillTop}>
-          {enVivo ? (
-            <>
-              <LiveDot size={6} />
-              <Text style={styles.pillLive}>{match.minute ? `${match.minute}'` : 'EN VIVO'}</Text>
-            </>
-          ) : (
-            <Text style={styles.pillText}>{estadoTexto(match).toUpperCase()}</Text>
-          )}
-        </View>
-        <View style={styles.names}>
-          <Text style={[styles.bigName, { color: textoSobre(cLocal) }]} numberOfLines={1}>
-            {nombreCorto(match.home)}
-          </Text>
-          {match.score ? (
-            <Text style={styles.heroScore}>
-              {match.score.home}-{match.score.away}
+      <View style={styles.stage}>
+        {/* Brillo dorado de la marca y una franja diagonal, sin colores de equipos. */}
+        <View style={styles.stageGlow} />
+        <View style={styles.stageRow}>
+          {lado(match.home)}
+          <View style={styles.stageCenter}>
+            {enVivo ? (
+              <View style={styles.livePill}>
+                <LiveDot size={6} color="#ffffff" />
+                <Text style={styles.livePillText}>{match.minute ? `${match.minute}'` : 'VIVO'}</Text>
+              </View>
+            ) : (
+              <Text style={styles.stageTime} numberOfLines={1}>
+                {estadoTexto(match)}
+              </Text>
+            )}
+            <Text style={styles.stageVs}>
+              {match.score ? `${match.score.home} - ${match.score.away}` : 'VS'}
             </Text>
-          ) : null}
-          <Text style={[styles.bigName, styles.right, { color: textoSobre(cVisita) }]} numberOfLines={1}>
-            {nombreCorto(match.away)}
-          </Text>
+          </View>
+          {lado(match.away)}
         </View>
       </View>
       <View style={styles.heroBody}>
@@ -208,7 +201,8 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.surface2,
   },
-  badgeText: { fontWeight: '900', letterSpacing: 0.2 },
+  badgeBare: { alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: colors.foreground, fontWeight: '900', letterSpacing: 0.2 },
   // ---- tarjeta grande ----
   hero: {
     borderRadius: 26,
@@ -217,44 +211,42 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  split: { height: 118, overflow: 'hidden' },
-  splitAway: { position: 'absolute', top: -20, bottom: -20, right: -40, transform: [{ skewX: '-14deg' }] },
-  shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 52, backgroundColor: 'rgba(0,0,0,0.18)' },
-  pillTop: {
+  stage: { height: 132, overflow: 'hidden', backgroundColor: colors.surface2, justifyContent: 'center' },
+  stageGlow: {
     position: 'absolute',
-    top: 12,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    top: -120,
     alignSelf: 'center',
+    backgroundColor: DORADO.fondo,
+    opacity: 0.14,
+  },
+  stageStripe: {
+    position: 'absolute',
+    top: -30,
+    bottom: -30,
+    width: 26,
+    backgroundColor: DORADO.fondo,
+    opacity: 0.08,
+    transform: [{ skewX: '-18deg' }],
+  },
+  stageRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
+  heroSide: { flex: 1, alignItems: 'center', gap: 8 },
+  heroName: { maxWidth: '100%', color: colors.foreground, fontSize: 13, fontWeight: '800', letterSpacing: 0.2 },
+  stageCenter: { width: 78, alignItems: 'center', gap: 4 },
+  stageTime: { color: colors.muted, fontSize: 11.5, fontWeight: '700', textTransform: 'uppercase' },
+  stageVs: { color: colors.accent, fontSize: 22, fontWeight: '900', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+  livePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(11,15,21,0.78)',
-  },
-  pillText: { color: '#ffffff', fontSize: 11.5, fontWeight: '700', letterSpacing: 0.3 },
-  pillLive: { color: '#ff6b81', fontSize: 11.5, fontWeight: '800' },
-  names: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
-    bottom: 12,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  bigName: { flex: 1, fontSize: 22, fontWeight: '900', letterSpacing: -0.6 },
-  right: { textAlign: 'right' },
-  heroScore: {
-    color: '#ffffff',
-    fontSize: 22,
-    fontWeight: '900',
+    gap: 5,
     paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: 'rgba(11,15,21,0.6)',
-    overflow: 'hidden',
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: colors.danger,
   },
+  livePillText: { color: '#ffffff', fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
   heroBody: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 14 },
   heroMeta: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
   // ---- tarjeta de lista ----
