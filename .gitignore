@@ -8,3 +8,4 @@ dist
 *.apk
 .DS_Store
 *.dump
+Claude outputs/
