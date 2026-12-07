@@ -1,10 +1,8 @@
-// Mismos tokens que la web (apps/web/app/globals.css): el bloque `:root`
-// es `dark` y el bloque `[data-theme="light"]` es `light`.
-// Si cambias un color allá, cámbialo aquí también.
+// Paleta de Fanáticos 360: azul noche, tarjetas grafito y dorado.
+// Los nombres de los tokens son los de siempre, así los componentes que ya
+// existían (campos, menú, acordeón) se pintan solos con la marca nueva.
 
-// Convierte '#rrggbb' + opacidad en 'rgba(...)'. Sirve para los fondos y
-// bordes tenues de las alertas y badges, que antes estaban escritos a mano
-// con los valores del tema oscuro y en modo claro quedaban desentonados.
+// '#rrggbb' + opacidad → 'rgba(...)', para fondos y bordes tenues.
 export function alpha(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
@@ -13,60 +11,77 @@ export function alpha(hex, a) {
 function conTonos(base) {
   return {
     ...base,
-    accentSoft: alpha(base.accent, 0.1),
-    accentLine: alpha(base.accent, 0.3),
-    liveSoft: alpha(base.live, 0.1),
-    liveLine: alpha(base.live, 0.3),
-    dangerSoft: alpha(base.danger, 0.1),
-    dangerLine: alpha(base.danger, 0.3),
-    warningSoft: alpha(base.warning, 0.1),
-    warningLine: alpha(base.warning, 0.3),
+    accentSoft: alpha(base.accent, 0.14),
+    accentLine: alpha(base.accent, 0.4),
+    liveSoft: alpha(base.live, 0.12),
+    liveLine: alpha(base.live, 0.35),
+    dangerSoft: alpha(base.danger, 0.12),
+    dangerLine: alpha(base.danger, 0.35),
+    warningSoft: alpha(base.warning, 0.12),
+    warningLine: alpha(base.warning, 0.35),
+    teal: base.teal,
+    tealSoft: alpha(base.teal, 0.18),
+    orangeSoft: alpha(base.orange, 0.18),
   };
 }
 
 export const palettes = {
+  // Oscuro: casi negro azulado, superficies apenas más claras y bordes de
+  // un pelo (blanco al 7%), como las apps actuales. El dorado se reserva para
+  // lo accionable: cuotas, botones principales y estados activos.
   dark: conTonos({
-    background: '#050507',
-    surface: '#0d0d10',
-    surface2: '#141419',
-    surfaceHover: '#1b1b22',
-    border: '#22222b',
-    borderStrong: '#3d3d4b',
-    foreground: '#ffffff',
-    muted: '#a7a7b4',
-    subtle: '#6e6e7c',
-    // El blanco como detalle: botón/chip activo de alto contraste.
-    contrast: '#ffffff',
-    contrastForeground: '#050507',
-    accent: '#00a2e8',
-    accentHover: '#33b8ef',
-    accentBright: '#6fdcff',
-    accentForeground: '#050507',
-    live: '#3ee089',
-    danger: '#ff6b6b',
-    warning: '#ffc53d',
-    tile: '#ffffff',
+    background: '#0b0f15',
+    surface: '#141920',
+    surface2: '#1b2129',
+    surfaceHover: '#232a34',
+    border: 'rgba(255,255,255,0.07)',
+    borderStrong: 'rgba(255,255,255,0.14)',
+    foreground: '#f5f7fa',
+    muted: '#8b93a1',
+    subtle: '#5b6371',
+    // "Contraste": blanco en oscuro, para chips y estados activos neutros.
+    contrast: '#f5f7fa',
+    contrastForeground: '#0b0f15',
+    // Dorado de la marca. Sobre él va texto oscuro.
+    accent: '#f0bf3a',
+    accentHover: '#f6cc55',
+    accentBright: '#f8d867',
+    accentForeground: '#1a1405',
+    // El "360" del logo.
+    orange: '#f5a20f',
+    teal: '#2dd4bf',
+    live: '#22c55e',
+    danger: '#f43f5e',
+    warning: '#f59e0b',
+    tile: '#1b2129',
   }),
+  // Claro: gris neutro frío de fondo y tarjetas blancas.
   light: conTonos({
-    background: '#ffffff',
-    surface: '#f6f6f9',
-    surface2: '#eeeef3',
-    surfaceHover: '#e5e5ec',
-    border: '#e3e3e9',
-    borderStrong: '#c7c7d2',
-    foreground: '#0a0a0c',
-    muted: '#55555f',
-    subtle: '#8a8a96',
-    contrast: '#0d0d10',
+    background: '#f3f4f6',
+    surface: '#ffffff',
+    surface2: '#eef0f3',
+    surfaceHover: '#e5e8ec',
+    border: 'rgba(15,23,42,0.08)',
+    borderStrong: 'rgba(15,23,42,0.16)',
+    foreground: '#0f141a',
+    muted: '#5b6472',
+    subtle: '#8a929e',
+    contrast: '#0f141a',
     contrastForeground: '#ffffff',
-    // #00a2e8 sobre blanco da 2.4:1 (ilegible en texto); este da 4.96:1.
-    accent: '#0a76b0',
-    accentHover: '#096293',
-    accentBright: '#075a8a',
+    // Sobre blanco el dorado claro no se lee como texto (2:1). Este oscuro sí.
+    accent: '#b8860b',
+    accentHover: '#a07408',
+    accentBright: '#8f6905',
     accentForeground: '#ffffff',
-    live: '#15803d',
-    danger: '#c42626',
-    warning: '#9a5b00',
-    tile: '#f1f1f4',
+    orange: '#d97706',
+    teal: '#0f9488',
+    live: '#16a34a',
+    danger: '#e11d48',
+    warning: '#b45309',
+    tile: '#eef0f3',
   }),
 };
+
+// El botón dorado lleno conserva el dorado vivo de la marca en los dos temas:
+// con texto oscuro encima se lee igual de bien sobre fondo claro u oscuro.
+export const DORADO = { fondo: '#f0bf3a', brillo: '#f8d867', texto: '#1a1405' };

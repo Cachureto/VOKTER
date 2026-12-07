@@ -1,9 +1,11 @@
 import { Platform, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { usePathname, useRouter } from 'expo-router';
-import { useCart } from '../lib/cart-context';
+import { useBetSlip } from '../lib/betslip-context';
 import { useMenu } from '../lib/menu-context';
 import { makeStyles, useTheme } from '../theme';
+import { Pop } from './Motion';
+import Tap from './Tap';
 import ThemeToggle from './ThemeToggle';
 
 /**
@@ -15,15 +17,16 @@ export function MenuButton({ bordered = false }) {
   const { colors } = useTheme();
   const { open } = useMenu();
   return (
-    <Pressable
+    <Tap
       onPress={open}
       hitSlop={6}
+      scaleTo={0.88}
       style={({ pressed }) => [styles.button, bordered && styles.bordered, pressed && styles.pressed]}
       accessibilityRole="button"
       accessibilityLabel="Abrir menú"
     >
-      <Ionicons name="menu-outline" size={22} color={colors.foreground} />
-    </Pressable>
+      <Ionicons name="menu" size={bordered ? 24 : 22} color={colors.foreground} />
+    </Tap>
   );
 }
 
@@ -47,11 +50,7 @@ export function HeaderLeft({ canGoBack }) {
           accessibilityRole="button"
           accessibilityLabel="Volver"
         >
-          <Ionicons
-            name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
-            size={22}
-            color={colors.foreground}
-          />
+          <Ionicons name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'} size={22} color={colors.foreground} />
         </Pressable>
       )}
       <MenuButton />
@@ -59,36 +58,39 @@ export function HeaderLeft({ canGoBack }) {
   );
 }
 
-/**
- * Lado derecho de la barra, igual en todas las pantallas: modo claro/oscuro
- * y carrito con su contador. `bordered` los pinta como botones redondos con
- * borde (inicio); sin él quedan planos, para no recargar la barra nativa.
- */
-export default function HeaderActions({ bordered = false }) {
+/** Ícono del boleto con el número de selecciones. */
+export function SlipButton({ bordered = false }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
-  const { count } = useCart();
-  const boton = [styles.button, bordered && styles.bordered];
+  const { count } = useBetSlip();
+  return (
+    <Tap
+      onPress={() => pathname !== '/boleto' && router.push('/boleto')}
+      hitSlop={6}
+      scaleTo={0.88}
+      style={({ pressed }) => [styles.button, bordered && styles.bordered, pressed && styles.pressed]}
+      accessibilityRole="button"
+      accessibilityLabel={`Boleto, ${count} selecciones`}
+    >
+      <Ionicons name="receipt-outline" size={19} color={colors.foreground} />
+      {count > 0 && (
+        <Pop trigger={count} scale={1.45} style={styles.badge}>
+          <Text style={styles.badgeText}>{count}</Text>
+        </Pop>
+      )}
+    </Tap>
+  );
+}
 
+/** Lado derecho de la barra: modo claro/oscuro y boleto. */
+export default function HeaderActions({ bordered = false }) {
+  const styles = useStyles();
   return (
     <View style={styles.row}>
-      <ThemeToggle style={boton} />
-      <Pressable
-        onPress={() => pathname !== '/carrito' && router.push('/carrito')}
-        hitSlop={6}
-        style={({ pressed }) => [boton, pressed && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityLabel={`Carrito, ${count} productos`}
-      >
-        <Ionicons name="bag-outline" size={19} color={colors.foreground} />
-        {count > 0 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{count > 9 ? '9+' : count}</Text>
-          </View>
-        )}
-      </Pressable>
+      <ThemeToggle style={[styles.button, bordered && styles.bordered]} />
+      <SlipButton bordered={bordered} />
     </View>
   );
 }
@@ -98,26 +100,27 @@ const useStyles = makeStyles((colors) => ({
   // La barra nativa ya deja margen a la izquierda; se compensa para que el
   // primer botón quede alineado con el contenido.
   leftRow: { marginLeft: Platform.OS === 'android' ? -8 : -4, marginRight: 4 },
-  button: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
+  button: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  bordered: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  bordered: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   pressed: { backgroundColor: colors.surfaceHover },
   badge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
-    minWidth: 17,
-    height: 17,
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
     paddingHorizontal: 4,
     borderRadius: 9,
-    backgroundColor: colors.contrast,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: colors.contrastForeground, fontSize: 9.5, fontWeight: '800' },
+  badgeText: { color: colors.accentForeground, fontSize: 10, fontWeight: '900' },
 }));

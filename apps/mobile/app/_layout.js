@@ -1,28 +1,31 @@
-import { useEffect } from 'react';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AuthProvider } from '../src/lib/auth-context';
-import { onNotificationTap } from '../src/lib/push';
-import { CartProvider } from '../src/lib/cart-context';
-import { MenuProvider } from '../src/lib/menu-context';
+import AgeGate from '../src/components/AgeGate';
+import BetSlipBar from '../src/components/BetSlipBar';
+import BottomNav from '../src/components/BottomNav';
 import HeaderActions, { HeaderLeft } from '../src/components/HeaderActions';
 import MainMenu from '../src/components/MainMenu';
-import { ThemeProvider, useTheme } from '../src/theme';
+import { AuthProvider } from '../src/lib/auth-context';
+import { BetSlipProvider } from '../src/lib/betslip-context';
+import { MenuProvider } from '../src/lib/menu-context';
+import { FUENTE, ThemeProvider, useTheme } from '../src/theme';
 
 export default function RootLayout() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <CartProvider>
+        <BetSlipProvider>
           <MenuProvider>
             <SafeAreaProvider>
-              <NotificationRouter />
               <ThemedStack />
+              <BetSlipBar />
+              <BottomNav />
               <MainMenu />
+              <AgeGate />
             </SafeAreaProvider>
           </MenuProvider>
-        </CartProvider>
+        </BetSlipProvider>
       </AuthProvider>
     </ThemeProvider>
   );
@@ -41,47 +44,27 @@ function ThemedStack() {
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.foreground,
           headerShadowVisible: false,
-          headerTitleStyle: { fontWeight: '700' },
+          headerTitleStyle: { fontFamily: FUENTE.bold, fontSize: 17 },
           contentStyle: { backgroundColor: colors.background },
           animation: 'fade_from_bottom',
-          // Menú a la izquierda (por ahí entra el panel); modo y carrito a la derecha.
+          // Menú a la izquierda (por ahí entra el panel); modo y boleto a la derecha.
           headerLeft: ({ canGoBack }) => <HeaderLeft canGoBack={canGoBack} />,
           headerRight: () => <HeaderActions />,
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="catalogo" options={{ title: '' }} />
-        <Stack.Screen name="asistente" options={{ title: '' }} />
-        <Stack.Screen name="product/[slug]" options={{ title: '' }} />
-        <Stack.Screen name="drops" options={{ title: 'Drops' }} />
-        <Stack.Screen name="escaner" options={{ title: 'Autenticidad' }} />
-        <Stack.Screen name="carrito" options={{ title: 'Carrito' }} />
-        <Stack.Screen name="pedidos" options={{ title: 'Mis pedidos' }} />
-        <Stack.Screen name="cuenta" options={{ title: 'Cuenta' }} />
+        <Stack.Screen name="partidos" options={{ title: 'Partidos' }} />
+        <Stack.Screen name="partido/[id]" options={{ headerShown: false, animation: 'slide_from_right' }} />
+        <Stack.Screen name="boleto" options={{ headerShown: false, animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="apuestas" options={{ title: 'Mis apuestas' }} />
+        <Stack.Screen name="billetera" options={{ title: 'Billetera' }} />
+        <Stack.Screen name="cuenta" options={{ title: 'Mi cuenta' }} />
+        <Stack.Screen name="juego-responsable" options={{ title: 'Juego responsable' }} />
         <Stack.Screen name="login" options={{ title: '' }} />
         <Stack.Screen name="registro" options={{ title: '' }} />
         <Stack.Screen name="ajustes" options={{ title: 'Ajustes' }} />
+        <Stack.Screen name="terminos" options={{ title: 'Términos' }} />
       </Stack>
     </>
   );
-}
-
-/**
- * Abre la pantalla de drops cuando el usuario toca una notificación,
- * ya sea con la app abierta o desde la app cerrada.
- */
-function NotificationRouter() {
-  const router = useRouter();
-
-  useEffect(
-    () =>
-      onNotificationTap((response) => {
-        if (response?.notification?.request?.content?.data?.type === 'drop') {
-          router.push('/drops');
-        }
-      }),
-    [router],
-  );
-
-  return null;
 }

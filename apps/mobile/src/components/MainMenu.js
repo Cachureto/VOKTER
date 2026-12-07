@@ -1,32 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Animated,
-  Easing,
-  Image,
-  Modal,
-  PanResponder,
-  Pressable,
-  ScrollView,
-  Share,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { Animated, Easing, Modal, PanResponder, Pressable, Share, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { apiFetch, resolveImage } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
-import { useCart } from '../lib/cart-context';
-import { categoryIcon, faltaPara } from '../lib/categories';
+import { useBetSlip } from '../lib/betslip-context';
 import { formatCOP } from '../lib/format';
+import { estiloLiga } from '../lib/markets';
 import { useMenu } from '../lib/menu-context';
 import { makeStyles, useTheme } from '../theme';
 import AccordionItem from './Accordion';
 import Logo from './Logo';
+import Tap from './Tap';
 
-const SUGERENCIAS = ['Power bank para viajar', 'Cargador rápido bajo $100.000', 'Algo para jugar en la TV'];
 const MODOS = [
   { value: 'system', label: 'Sistema' },
   { value: 'light', label: 'Claro' },
@@ -38,24 +26,22 @@ const MODOS = [
 const ABRIR = { duration: 460, easing: Easing.bezier(0.16, 1, 0.3, 1) };
 const CERRAR = { duration: 340, easing: Easing.bezier(0.65, 0, 0.35, 1) };
 
-const WEB_PUBLICA = (process.env.EXPO_PUBLIC_WEB_URL || 'https://nova-web-vokter.vercel.app').replace(/\/+$/, '');
+const WEB_PUBLICA = (process.env.EXPO_PUBLIC_WEB_URL || 'https://voktersport.com').replace(/\/+$/, '');
 
 // Qué sección del menú corresponde a cada pantalla: esa se marca y se abre sola.
 function seccionDe(pathname) {
-  if (pathname.startsWith('/catalogo') || pathname.startsWith('/product')) return 'catalogo';
-  if (pathname.startsWith('/drops')) return 'drops';
-  if (pathname.startsWith('/asistente')) return 'ia';
-  if (pathname.startsWith('/escaner') || pathname.startsWith('/ajustes')) return 'app';
-  if (pathname.startsWith('/carrito')) return 'carrito';
-  if (['/cuenta', '/pedidos', '/login', '/registro'].some((r) => pathname.startsWith(r))) return 'cuenta';
+  if (pathname.startsWith('/partido')) return 'partidos';
+  if (pathname.startsWith('/apuestas') || pathname.startsWith('/boleto')) return 'apuestas';
+  if (pathname.startsWith('/billetera')) return 'billetera';
+  if (['/cuenta', '/juego-responsable', '/login', '/registro'].some((r) => pathname.startsWith(r))) return 'cuenta';
+  if (pathname.startsWith('/ajustes') || pathname.startsWith('/terminos')) return 'app';
   return null;
 }
 
 /**
- * Menú principal: panel que entra por la izquierda con las secciones del encabezado de la web
- * (Catálogo, Drops, Asistente IA, App, Carrito y Cuenta) en acordeón.
- * Solo una sección abierta a la vez, para que el panel nunca se vuelva una
- * lista interminable.
+ * Menú principal: panel que entra por la izquierda con las secciones de la
+ * app en acordeón (Partidos, Mis apuestas, Billetera, Cuenta y App). Solo una
+ * sección abierta a la vez, para que el panel nunca sea una lista eterna.
  */
 export default function MainMenu() {
   const styles = useStyles();
@@ -65,38 +51,27 @@ export default function MainMenu() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const { user, isAdmin, logout } = useAuth();
-  const { items, count, subtotalCents } = useCart();
+  const { user, wallet, logout, refreshWallet } = useAuth();
+  const slip = useBetSlip();
 
   const [visible, setVisible] = useState(false);
   const [seccion, setSeccion] = useState(null);
-  const [datos, setDatos] = useState({ categorias: [], total: null, drop: null });
+  const [ligas, setLigas] = useState([]);
   const t = useRef(new Animated.Value(0)).current;
   const panelAncho = Math.min(width * 0.9, 400);
   const actual = seccionDe(pathname);
 
-  // Categorías y próximo drop: se piden al abrir el menú (y se refrescan en
-  // cada apertura), no al arrancar la app.
+  // Las ligas (con cuántos partidos en vivo tiene cada una) y el saldo se
+  // refrescan en cada apertura.
   const cargar = useCallback(async () => {
-    const [cats, drops] = await Promise.allSettled([apiFetch('/api/categories'), apiFetch('/api/drops')]);
-    setDatos((prev) => {
-      const categorias =
-        cats.status === 'fulfilled'
-          ? (cats.value?.items ?? [])
-              .filter((c) => c.productCount > 0)
-              .sort((a, b) => b.productCount - a.productCount)
-          : prev.categorias;
-      const lista = drops.status === 'fulfilled' ? (Array.isArray(drops.value) ? drops.value : drops.value?.items ?? []) : [];
-      const activos = lista
-        .filter((d) => ['live', 'scheduled'].includes(d.status))
-        .sort((a, b) => new Date(a.launchAt) - new Date(b.launchAt));
-      return {
-        categorias,
-        total: categorias.length ? categorias.reduce((n, c) => n + c.productCount, 0) : prev.total,
-        drop: activos.find((d) => d.status === 'live') ?? activos[0] ?? (drops.status === 'fulfilled' ? null : prev.drop),
-      };
-    });
-  }, []);
+    try {
+      const data = await apiFetch('/leagues');
+      setLigas(data.items ?? []);
+    } catch {
+      // Sin conexión el menú sigue sirviendo con lo último que cargó.
+    }
+    refreshWallet();
+  }, [refreshWallet]);
 
   const animacion = useRef(null);
   const animar = useCallback(
@@ -108,8 +83,6 @@ export default function MainMenu() {
     [t],
   );
 
-  // Los datos se piden una vez al arrancar, para que la primera apertura ya
-  // los muestre, y se refrescan después de cada apertura.
   useEffect(() => {
     cargar();
   }, [cargar]);
@@ -142,8 +115,7 @@ export default function MainMenu() {
   cerrarRef.current = close;
   const gesto = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_, g) =>
-        g.dx < -10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
+      onMoveShouldSetPanResponderCapture: (_, g) => g.dx < -10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.4,
       onPanResponderGrant: () => animacion.current?.stop(),
       onPanResponderMove: (_, g) => t.setValue(Math.max(0, Math.min(1, 1 + g.dx / anchoRef.current))),
       onPanResponderRelease: (_, g) => {
@@ -166,13 +138,32 @@ export default function MainMenu() {
   const alternar = (clave) => setSeccion((s) => (s === clave ? null : clave));
   const compartir = () =>
     Share.share({
-      message: `Vokter: tecnología urbana con autenticidad verificada. Descarga la app en ${WEB_PUBLICA}/download`,
+      message: `Fanáticos 360: Liga BetPlay, Copa BetPlay y fútbol internacional con cuotas en vivo. Descarga la app en ${WEB_PUBLICA}/download (solo mayores de 18).`,
     }).catch(() => {});
 
   if (!visible) return null;
 
-  const drop = datos.drop;
-  const dropEnVivo = drop?.status === 'live';
+  // Cada fila entra un poco después de la anterior, deslizándose desde la
+  // izquierda: el menú se "despliega" en cascada en vez de aparecer de golpe.
+  const entrada = (i) => {
+    const desde = Math.min(0.12 + i * 0.07, 0.6);
+    const hasta = Math.min(desde + 0.4, 1);
+    return {
+      opacity: t.interpolate({ inputRange: [0, desde, hasta], outputRange: [0, 0, 1], extrapolate: 'clamp' }),
+      transform: [
+        {
+          translateX: t.interpolate({
+            inputRange: [0, desde, hasta],
+            outputRange: [-28, -28, 0],
+            extrapolate: 'clamp',
+          }),
+        },
+      ],
+    };
+  };
+
+  const enVivo = ligas.reduce((n, l) => n + (l.live ?? 0), 0);
+  const proximos = ligas.reduce((n, l) => n + (l.upcoming ?? 0), 0);
   const iniciales = user?.name
     ?.split(/\s+/)
     .slice(0, 2)
@@ -180,7 +171,14 @@ export default function MainMenu() {
     .join('');
 
   return (
-    <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={close}>
+    <Modal
+      visible
+      transparent
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="none"
+      onRequestClose={close}
+    >
       <Animated.View style={[styles.backdrop, { opacity: t }]}>
         <Pressable style={{ flex: 1 }} onPress={close} accessibilityLabel="Cerrar menú" />
       </Animated.View>
@@ -200,278 +198,291 @@ export default function MainMenu() {
       >
         <View style={styles.top}>
           <Pressable onPress={alInicio} hitSlop={6}>
-            <Logo height={20} />
+            <Logo size="compact" />
           </Pressable>
           <Pressable onPress={close} hitSlop={8} style={styles.close} accessibilityLabel="Cerrar menú">
-            <Ionicons name="close" size={22} color={colors.foreground} />
+            <Animated.View
+              style={{
+                transform: [{ rotate: t.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] }) }],
+              }}
+            >
+              <Ionicons name="close" size={22} color={colors.foreground} />
+            </Animated.View>
           </Pressable>
         </View>
 
-        <Animated.ScrollView
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-          style={{
-            opacity: t.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 0.5, 1] }),
-            transform: [{ translateX: t.interpolate({ inputRange: [0, 1], outputRange: [-36, 0] }) }],
-          }}
-        >
-          {/* Inicio no tiene nada que desplegar: es un enlace directo. */}
-          <Pressable
-            onPress={alInicio}
-            style={({ pressed }) => [styles.home, pressed && styles.pressed]}
-            accessibilityRole="button"
-          >
-            <View style={[styles.homeIcon, pathname === '/' && styles.homeIconOn]}>
-              <Ionicons name="home-outline" size={18} color={pathname === '/' ? colors.contrastForeground : colors.foreground} />
-            </View>
-            <Text style={styles.homeText}>Inicio</Text>
-            {pathname === '/' && <Text style={styles.here}>Estás aquí</Text>}
-          </Pressable>
-
-          <View style={styles.divider} />
-
-          {/* ---------- Catálogo ---------- */}
-          <AccordionItem
-            icon="grid-outline"
-            title="Catálogo"
-            summary={datos.total ? `${datos.total} productos verificados` : 'Todo lo que hay en Vokter'}
-            expanded={seccion === 'catalogo'}
-            active={actual === 'catalogo'}
-            onToggle={() => alternar('catalogo')}
-          >
-            <LinkRow icon="apps-outline" label="Ver todo el catálogo" onPress={() => ir('/catalogo')} strong />
-            {datos.categorias.slice(0, 8).map((c) => (
-              <LinkRow
-                key={c.slug}
-                icon={categoryIcon(c)}
-                label={c.name}
-                meta={String(c.productCount)}
-                onPress={() => ir({ pathname: '/catalogo', params: { category: c.slug } })}
-              />
-            ))}
-          </AccordionItem>
-
-          {/* ---------- Drops ---------- */}
-          <AccordionItem
-            icon="flash-outline"
-            title="Drops"
-            summary={drop ? (dropEnVivo ? `En vivo: ${drop.name}` : `Próximo: ${drop.name}`) : 'Lanzamientos limitados'}
-            expanded={seccion === 'drops'}
-            active={actual === 'drops'}
-            onToggle={() => alternar('drops')}
-          >
-            {drop ? (
-              <Pressable onPress={() => ir('/drops')} style={({ pressed }) => [styles.dropCard, pressed && styles.pressed]}>
-                {resolveImage(drop.coverUrl) ? (
-                  <Image source={{ uri: resolveImage(drop.coverUrl) }} style={styles.dropCover} />
-                ) : (
-                  <View style={[styles.dropCover, styles.dropCoverEmpty]}>
-                    <Ionicons name="flash" size={20} color={colors.accent} />
-                  </View>
-                )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <View style={[styles.pill, dropEnVivo ? styles.pillLive : styles.pillAccent]}>
-                    <Text style={[styles.pillText, { color: dropEnVivo ? colors.live : colors.accent }]}>
-                      {dropEnVivo ? '● En vivo' : 'Próximo drop'}
-                    </Text>
-                  </View>
-                  <Text style={styles.dropName} numberOfLines={1}>
-                    {drop.name}
-                  </Text>
-                  <Text style={styles.dropMeta} numberOfLines={1}>
-                    {[!dropEnVivo && faltaPara(drop.launchAt), `${drop.waitlistCount ?? 0} en espera`]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Text>
+        <Animated.ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+          {/* Saldo arriba, que es lo que más se consulta. */}
+          {user && (
+            <Animated.View style={entrada(0)}>
+              <Pressable
+                onPress={() => ir('/billetera')}
+                style={({ pressed }) => [styles.balance, pressed && styles.pressed]}
+                accessibilityRole="button"
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.balanceLabel}>Saldo disponible</Text>
+                  <Text style={styles.balanceValue}>{formatCOP(wallet?.balanceCop ?? 0)}</Text>
+                </View>
+                <View style={styles.balanceBtn}>
+                  <Ionicons name="add" size={16} color={colors.accentForeground} />
+                  <Text style={styles.balanceBtnText}>Depositar</Text>
                 </View>
               </Pressable>
-            ) : (
-              <Text style={styles.note}>No hay drops programados por ahora.</Text>
-            )}
-            <LinkRow icon="calendar-outline" label="Calendario de drops" onPress={() => ir('/drops')} strong />
-          </AccordionItem>
+            </Animated.View>
+          )}
 
-          {/* ---------- Asistente IA ---------- */}
-          <AccordionItem
-            icon="sparkles-outline"
-            title="Asistente IA"
-            summary="Busca con tus palabras"
-            expanded={seccion === 'ia'}
-            active={actual === 'ia'}
-            onToggle={() => alternar('ia')}
-          >
-            <Text style={styles.note}>
-              Describe lo que necesitas y tu presupuesto. Solo responde con productos, precios y stock reales.
-            </Text>
-            <View style={styles.chips}>
-              {SUGERENCIAS.map((s) => (
-                <Pressable
-                  key={s}
-                  onPress={() => ir({ pathname: '/asistente', params: { q: s } })}
-                  style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
-                >
-                  <Text style={styles.chipText}>{s}</Text>
-                </Pressable>
-              ))}
-            </View>
+          <Animated.View style={entrada(1)}>
             <Pressable
-              onPress={() => ir('/asistente')}
-              style={({ pressed }) => [styles.primary, pressed && { opacity: 0.85 }]}
+              onPress={alInicio}
+              style={({ pressed }) => [styles.home, pressed && styles.pressed]}
+              accessibilityRole="button"
             >
-              <Ionicons name="sparkles" size={16} color={colors.accentForeground} />
-              <Text style={styles.primaryText}>Abrir el asistente</Text>
+              <View style={[styles.homeIcon, pathname === '/' && styles.homeIconOn]}>
+                <Ionicons
+                  name="home-outline"
+                  size={18}
+                  color={pathname === '/' ? colors.accentForeground : colors.foreground}
+                />
+              </View>
+              <Text style={styles.homeText}>Inicio</Text>
+              {pathname === '/' && <Text style={styles.here}>Estás aquí</Text>}
             </Pressable>
-          </AccordionItem>
+          </Animated.View>
 
-          {/* ---------- App ---------- */}
-          <AccordionItem
-            icon="phone-portrait-outline"
-            title="App"
-            summary="Escáner, apariencia y conexión"
-            expanded={seccion === 'app'}
-            active={actual === 'app'}
-            onToggle={() => alternar('app')}
-          >
-            <LinkRow
-              icon="qr-code-outline"
-              label="Verificar autenticidad"
-              hint="Escanea el QR del producto"
-              onPress={() => ir('/escaner')}
-            />
-            <Text style={styles.label}>Apariencia</Text>
-            <View style={styles.segment}>
-              {MODOS.map((m) => {
-                const on = preference === m.value;
+          <Animated.View style={[styles.divider, entrada(1)]} />
+
+          {/* ---------- Partidos ---------- */}
+          <Animated.View style={entrada(2)}>
+            <AccordionItem
+              icon="football-outline"
+              title="Partidos"
+              summary={
+                enVivo > 0
+                  ? `${enVivo} en vivo · ${proximos} próximos`
+                  : proximos
+                    ? `${proximos} próximos`
+                    : 'Calendario y cuotas'
+              }
+              expanded={seccion === 'partidos'}
+              active={actual === 'partidos'}
+              onToggle={() => alternar('partidos')}
+            >
+              <LinkRow icon="list-outline" label="Todos los partidos" onPress={() => ir('/partidos')} strong />
+              <LinkRow
+                icon="radio-outline"
+                label="En vivo"
+                meta={enVivo ? String(enVivo) : undefined}
+                onPress={() => ir({ pathname: '/partidos', params: { status: 'live' } })}
+              />
+              {ligas.map((l) => {
+                const e = estiloLiga(l, colors);
                 return (
-                  <Pressable
-                    key={m.value}
-                    onPress={() => setPreference(m.value)}
-                    style={[styles.segmentItem, on && styles.segmentOn]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{m.label}</Text>
-                  </Pressable>
+                  <LinkRow
+                    key={l.id}
+                    icon={e.icon}
+                    iconColor={e.fg}
+                    label={l.name}
+                    meta={l.upcoming ? String(l.upcoming) : undefined}
+                    onPress={() => ir({ pathname: '/partidos', params: { league: String(l.id) } })}
+                  />
                 );
               })}
-            </View>
-            <LinkRow icon="server-outline" label="Conexión con el servidor" onPress={() => ir('/ajustes')} />
-            <LinkRow icon="share-social-outline" label="Compartir Vokter" onPress={compartir} chevron={false} />
-          </AccordionItem>
+              <LinkRow
+                icon="checkmark-done-outline"
+                label="Resultados"
+                onPress={() => ir({ pathname: '/partidos', params: { status: 'finished' } })}
+              />
+            </AccordionItem>
+          </Animated.View>
 
-          {/* ---------- Carrito ---------- */}
-          <AccordionItem
-            icon="bag-outline"
-            title="Carrito"
-            summary={count > 0 ? `${count} producto${count === 1 ? '' : 's'} · ${formatCOP(subtotalCents)}` : 'Vacío'}
-            expanded={seccion === 'carrito'}
-            active={actual === 'carrito'}
-            onToggle={() => alternar('carrito')}
-          >
-            {count === 0 ? (
-              <>
-                <Text style={styles.note}>Tu carrito está vacío. Agrega productos desde el catálogo.</Text>
-                <LinkRow icon="grid-outline" label="Ir al catálogo" onPress={() => ir('/catalogo')} strong />
-              </>
-            ) : (
-              <>
-                {items.slice(0, 3).map((item) => (
-                  <View key={item.productId} style={styles.cartLine}>
-                    {resolveImage(item.coverUrl) ? (
-                      <Image source={{ uri: resolveImage(item.coverUrl) }} style={styles.cartThumb} />
-                    ) : (
-                      <View style={styles.cartThumb} />
-                    )}
-                    <Text style={styles.cartName} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.cartQty}>×{item.quantity}</Text>
-                  </View>
-                ))}
-                {items.length > 3 && <Text style={styles.note}>y {items.length - 3} más</Text>}
-                <View style={styles.subtotal}>
-                  <Text style={styles.label}>Subtotal</Text>
-                  <Text style={styles.subtotalValue}>{formatCOP(subtotalCents)}</Text>
-                </View>
-                <Pressable
-                  onPress={() => ir('/carrito')}
-                  style={({ pressed }) => [styles.primary, pressed && { opacity: 0.85 }]}
-                >
-                  <Text style={styles.primaryText}>Ver carrito y pagar</Text>
-                  <Ionicons name="arrow-forward" size={16} color={colors.accentForeground} />
-                </Pressable>
-              </>
-            )}
-          </AccordionItem>
+          {/* ---------- Mis apuestas ---------- */}
+          <Animated.View style={entrada(3)}>
+            <AccordionItem
+              icon="receipt-outline"
+              title="Mis apuestas"
+              summary={
+                slip.count > 0
+                  ? `Boleto: ${slip.count} selección${slip.count === 1 ? '' : 'es'}`
+                  : user && wallet?.openBets
+                    ? `${wallet.openBets} abierta${wallet.openBets === 1 ? '' : 's'}`
+                    : 'Boleto e historial'
+              }
+              expanded={seccion === 'apuestas'}
+              active={actual === 'apuestas'}
+              onToggle={() => alternar('apuestas')}
+            >
+              <LinkRow
+                icon="ticket-outline"
+                label="Boleto actual"
+                meta={slip.count ? String(slip.count) : undefined}
+                onPress={() => ir('/boleto')}
+                strong
+              />
+              <LinkRow
+                icon="time-outline"
+                label="Apuestas abiertas"
+                onPress={() => ir({ pathname: '/apuestas', params: { status: 'open' } })}
+              />
+              <LinkRow
+                icon="archive-outline"
+                label="Historial"
+                onPress={() => ir({ pathname: '/apuestas', params: { status: 'settled' } })}
+              />
+            </AccordionItem>
+          </Animated.View>
+
+          {/* ---------- Billetera ---------- */}
+          <Animated.View style={entrada(4)}>
+            <AccordionItem
+              icon="wallet-outline"
+              title="Billetera"
+              summary={user ? formatCOP(wallet?.balanceCop ?? 0) : 'Depósitos y retiros'}
+              expanded={seccion === 'billetera'}
+              active={actual === 'billetera'}
+              onToggle={() => alternar('billetera')}
+            >
+              {user ? (
+                <>
+                  <LinkRow
+                    icon="arrow-down-circle-outline"
+                    label="Depositar"
+                    onPress={() => ir({ pathname: '/billetera', params: { tab: 'depositar' } })}
+                    strong
+                  />
+                  <LinkRow
+                    icon="arrow-up-circle-outline"
+                    label="Retirar"
+                    onPress={() => ir({ pathname: '/billetera', params: { tab: 'retirar' } })}
+                  />
+                  <LinkRow
+                    icon="swap-vertical-outline"
+                    label="Movimientos"
+                    onPress={() => ir({ pathname: '/billetera', params: { tab: 'movimientos' } })}
+                  />
+                </>
+              ) : (
+                <Text style={styles.note}>Inicia sesión para ver tu saldo, depositar y retirar.</Text>
+              )}
+            </AccordionItem>
+          </Animated.View>
 
           {/* ---------- Cuenta ---------- */}
-          <AccordionItem
-            icon="person-outline"
-            title="Cuenta"
-            summary={user ? user.name : 'Entra o crea tu cuenta'}
-            expanded={seccion === 'cuenta'}
-            active={actual === 'cuenta'}
-            onToggle={() => alternar('cuenta')}
-          >
-            {user ? (
-              <>
-                <View style={styles.userCard}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{iniciales}</Text>
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.userName} numberOfLines={1}>
-                      {user.name}
-                    </Text>
-                    <Text style={styles.userEmail} numberOfLines={1}>
-                      {user.email}
-                    </Text>
-                  </View>
-                  {isAdmin && (
-                    <View style={[styles.pill, styles.pillAccent]}>
-                      <Text style={[styles.pillText, { color: colors.accent }]}>Admin</Text>
+          <Animated.View style={entrada(5)}>
+            <AccordionItem
+              icon="person-outline"
+              title="Cuenta"
+              summary={user ? user.name : 'Ingresa o regístrate'}
+              expanded={seccion === 'cuenta'}
+              active={actual === 'cuenta'}
+              onToggle={() => alternar('cuenta')}
+            >
+              {user ? (
+                <>
+                  <View style={styles.userCard}>
+                    <View style={styles.avatar}>
+                      <Text style={styles.avatarText}>{iniciales}</Text>
                     </View>
-                  )}
-                </View>
-                <LinkRow icon="person-circle-outline" label="Mi cuenta" onPress={() => ir('/cuenta')} />
-                <LinkRow icon="cube-outline" label="Mis pedidos" onPress={() => ir('/pedidos')} />
-                <LinkRow
-                  icon="log-out-outline"
-                  label="Cerrar sesión"
-                  danger
-                  chevron={false}
-                  onPress={async () => {
-                    close();
-                    await logout();
-                  }}
-                />
-              </>
-            ) : (
-              <>
-                <Text style={styles.note}>
-                  La misma cuenta de la web: pedidos, reseñas y validaciones en un solo lugar.
-                </Text>
-                <View style={styles.authRow}>
-                  <Pressable
-                    onPress={() => ir('/login')}
-                    style={({ pressed }) => [styles.primary, styles.flex1, pressed && { opacity: 0.85 }]}
-                  >
-                    <Text style={styles.primaryText}>Entrar</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => ir('/registro')}
-                    style={({ pressed }) => [styles.secondary, styles.flex1, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.secondaryText}>Crear cuenta</Text>
-                  </Pressable>
-                </View>
-              </>
-            )}
-          </AccordionItem>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.userName} numberOfLines={1}>
+                        {user.name}
+                      </Text>
+                      <Text style={styles.userEmail} numberOfLines={1}>
+                        {user.email}
+                      </Text>
+                    </View>
+                  </View>
+                  <LinkRow icon="person-circle-outline" label="Mi cuenta" onPress={() => ir('/cuenta')} />
+                  <LinkRow
+                    icon="shield-checkmark-outline"
+                    label="Juego responsable"
+                    hint="Límites y autoexclusión"
+                    onPress={() => ir('/juego-responsable')}
+                  />
+                  <LinkRow
+                    icon="log-out-outline"
+                    label="Cerrar sesión"
+                    danger
+                    chevron={false}
+                    onPress={async () => {
+                      close();
+                      await logout();
+                    }}
+                  />
+                </>
+              ) : (
+                <>
+                  <Text style={styles.note}>Tu cuenta guarda tus apuestas, tu saldo y tus límites de juego.</Text>
+                  <View style={styles.authRow}>
+                    <Pressable
+                      onPress={() => ir('/login')}
+                      style={({ pressed }) => [styles.primary, styles.flex1, pressed && { opacity: 0.85 }]}
+                    >
+                      <Text style={styles.primaryText}>Iniciar</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => ir('/registro')}
+                      style={({ pressed }) => [styles.secondary, styles.flex1, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.secondaryText}>Registrarse</Text>
+                    </Pressable>
+                  </View>
+                  <LinkRow
+                    icon="shield-checkmark-outline"
+                    label="Juego responsable"
+                    onPress={() => ir('/juego-responsable')}
+                  />
+                </>
+              )}
+            </AccordionItem>
+          </Animated.View>
+
+          {/* ---------- App ---------- */}
+          <Animated.View style={entrada(6)}>
+            <AccordionItem
+              icon="phone-portrait-outline"
+              title="App"
+              summary="Apariencia, conexión y términos"
+              expanded={seccion === 'app'}
+              active={actual === 'app'}
+              onToggle={() => alternar('app')}
+            >
+              <Text style={styles.label}>Apariencia</Text>
+              <View style={styles.segment}>
+                {MODOS.map((m) => {
+                  const on = preference === m.value;
+                  return (
+                    <Pressable
+                      key={m.value}
+                      onPress={() => setPreference(m.value)}
+                      style={[styles.segmentItem, on && styles.segmentOn]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                    >
+                      <Text style={[styles.segmentText, on && styles.segmentTextOn]}>{m.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <LinkRow icon="server-outline" label="Conexión con el servidor" onPress={() => ir('/ajustes')} />
+              <LinkRow icon="document-text-outline" label="Términos y condiciones" onPress={() => ir('/terminos')} />
+              <LinkRow
+                icon="share-social-outline"
+                label="Compartir Fanáticos 360"
+                onPress={compartir}
+                chevron={false}
+              />
+            </AccordionItem>
+          </Animated.View>
         </Animated.ScrollView>
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>Original o no es Vokter.</Text>
+          <View style={styles.footerLeft}>
+            <View style={styles.age}>
+              <Text style={styles.ageText}>18+</Text>
+            </View>
+            <Text style={styles.footerText}>Juega con responsabilidad</Text>
+          </View>
           <Text style={styles.footerVersion}>v{Constants.expoConfig?.version ?? '1.0.0'}</Text>
         </View>
       </Animated.View>
@@ -480,29 +491,42 @@ export default function MainMenu() {
 }
 
 /** Fila de enlace dentro de una sección. */
-function LinkRow({ icon, label, hint, meta, onPress, strong, danger, chevron = true }) {
+function LinkRow({ icon, iconColor, label, hint, meta, onPress, strong, danger, chevron = true }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const tono = danger ? colors.danger : strong ? colors.foreground : colors.muted;
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.link, pressed && styles.pressed]} accessibilityRole="button">
-      <Ionicons name={icon} size={17} color={danger ? colors.danger : strong ? colors.accent : colors.subtle} />
+    <Tap
+      onPress={onPress}
+      scaleTo={0.97}
+      style={({ pressed }) => [styles.link, pressed && styles.pressed]}
+      accessibilityRole="button"
+    >
+      <Ionicons
+        name={icon}
+        size={17}
+        color={danger ? colors.danger : (iconColor ?? (strong ? colors.accent : colors.subtle))}
+      />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[styles.linkText, { color: tono }, strong && { fontWeight: '600' }]} numberOfLines={1}>
+        <Text style={[styles.linkText, { color: tono }, strong && { fontWeight: '700' }]} numberOfLines={1}>
           {label}
         </Text>
         {!!hint && <Text style={styles.linkHint}>{hint}</Text>}
       </View>
-      {!!meta && <Text style={styles.linkMeta}>{meta}</Text>}
+      {!!meta && (
+        <View style={styles.meta}>
+          <Text style={styles.metaText}>{meta}</Text>
+        </View>
+      )}
       {chevron && <Ionicons name="chevron-forward" size={15} color={colors.subtle} />}
-    </Pressable>
+    </Tap>
   );
 }
 
 const absoluto = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 };
 
 const useStyles = makeStyles((colors) => ({
-  backdrop: { ...absoluto, backgroundColor: 'rgba(0,0,0,0.55)' },
+  backdrop: { ...absoluto, backgroundColor: 'rgba(0,0,0,0.6)' },
   panel: {
     position: 'absolute',
     top: 0,
@@ -540,6 +564,35 @@ const useStyles = makeStyles((colors) => ({
   },
   list: { padding: 10, paddingBottom: 24, gap: 4 },
   pressed: { backgroundColor: colors.surfaceHover },
+  balance: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
+    marginBottom: 6,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.accentLine,
+    backgroundColor: colors.accentSoft,
+  },
+  balanceLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  balanceValue: {
+    color: colors.foreground,
+    fontSize: 21,
+    fontWeight: '900',
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  balanceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: colors.accent,
+  },
+  balanceBtnText: { color: colors.accentForeground, fontSize: 13, fontWeight: '800' },
   home: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 12, borderRadius: 18 },
   homeIcon: {
     width: 38,
@@ -549,7 +602,7 @@ const useStyles = makeStyles((colors) => ({
     justifyContent: 'center',
     backgroundColor: colors.surface2,
   },
-  homeIconOn: { backgroundColor: colors.contrast },
+  homeIconOn: { backgroundColor: colors.accent },
   homeText: { flex: 1, color: colors.foreground, fontSize: 15.5, fontWeight: '700' },
   here: { color: colors.subtle, fontSize: 11, letterSpacing: 1, textTransform: 'uppercase' },
   divider: { height: 1, backgroundColor: colors.border, marginHorizontal: 12, marginVertical: 4 },
@@ -563,7 +616,16 @@ const useStyles = makeStyles((colors) => ({
   },
   linkText: { fontSize: 14.5 },
   linkHint: { color: colors.subtle, fontSize: 12, marginTop: 1 },
-  linkMeta: { color: colors.subtle, fontSize: 12, fontFamily: 'monospace' },
+  meta: {
+    minWidth: 24,
+    paddingHorizontal: 7,
+    height: 20,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+  },
+  metaText: { color: colors.muted, fontSize: 11.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
   note: { color: colors.muted, fontSize: 13, lineHeight: 19, paddingHorizontal: 10, paddingVertical: 6 },
   label: {
     color: colors.subtle,
@@ -573,40 +635,27 @@ const useStyles = makeStyles((colors) => ({
     paddingHorizontal: 10,
     marginTop: 8,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, paddingHorizontal: 6, marginTop: 4 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  chipText: { color: colors.muted, fontSize: 12.5 },
   primary: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
     height: 46,
-    marginTop: 12,
-    marginHorizontal: 6,
-    borderRadius: 999,
-    backgroundColor: colors.accent,
+    marginTop: 8,
+    borderRadius: 14,
+    backgroundColor: '#e9b931',
   },
-  primaryText: { color: colors.accentForeground, fontSize: 14.5, fontWeight: '700' },
+  primaryText: { color: '#1a1405', fontSize: 14.5, fontWeight: '800' },
   secondary: {
     alignItems: 'center',
     justifyContent: 'center',
     height: 46,
-    marginTop: 12,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
+    marginTop: 8,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: colors.accent,
   },
-  secondaryText: { color: colors.foreground, fontSize: 14.5, fontWeight: '600' },
-  authRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 6 },
-  flex1: { flex: 1, marginHorizontal: 0 },
+  secondaryText: { color: colors.accent, fontSize: 14.5, fontWeight: '800' },
+  authRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 6, marginBottom: 4 },
+  flex1: { flex: 1 },
   segment: {
     flexDirection: 'row',
     gap: 3,
@@ -614,50 +663,15 @@ const useStyles = makeStyles((colors) => ({
     marginTop: 8,
     marginBottom: 6,
     marginHorizontal: 6,
-    borderRadius: 999,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.background,
   },
-  segmentItem: { flex: 1, height: 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  segmentOn: { backgroundColor: colors.contrast },
-  segmentText: { color: colors.muted, fontSize: 13, fontWeight: '600' },
-  segmentTextOn: { color: colors.contrastForeground },
-  dropCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 8,
-    marginHorizontal: 2,
-    marginBottom: 4,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  dropCover: { width: 58, height: 58, borderRadius: 10, backgroundColor: colors.tile },
-  dropCoverEmpty: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accentSoft },
-  dropName: { color: colors.foreground, fontSize: 14.5, fontWeight: '700', marginTop: 5 },
-  dropMeta: { color: colors.subtle, fontSize: 12, marginTop: 2 },
-  pill: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
-  pillLive: { borderColor: colors.liveLine, backgroundColor: colors.liveSoft },
-  pillAccent: { borderColor: colors.accentLine, backgroundColor: colors.accentSoft },
-  pillText: { fontSize: 10.5, fontWeight: '700' },
-  cartLine: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  cartThumb: { width: 34, height: 34, borderRadius: 8, backgroundColor: colors.tile },
-  cartName: { flex: 1, color: colors.foreground, fontSize: 13.5 },
-  cartQty: { color: colors.subtle, fontSize: 12.5, fontFamily: 'monospace' },
-  subtotal: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
-    marginHorizontal: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  subtotalValue: { color: colors.foreground, fontSize: 16, fontWeight: '800' },
+  segmentItem: { flex: 1, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  segmentOn: { backgroundColor: colors.accent },
+  segmentText: { color: colors.muted, fontSize: 13, fontWeight: '700' },
+  segmentTextOn: { color: colors.accentForeground },
   userCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -684,12 +698,14 @@ const useStyles = makeStyles((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingVertical: 14,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  footerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  age: { borderWidth: 1.5, borderColor: colors.danger, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
+  ageText: { color: colors.danger, fontSize: 10.5, fontWeight: '900' },
   footerText: { color: colors.subtle, fontSize: 12 },
   footerVersion: { color: colors.subtle, fontSize: 11.5, fontFamily: 'monospace' },
 }));
-

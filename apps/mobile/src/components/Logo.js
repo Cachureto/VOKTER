@@ -1,53 +1,36 @@
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { useTheme } from '../theme';
-
-const MARK = require('../../assets/vokter-mark.png');
-// El emblema mide 640×346: se fija el alto y el ancho sale de la proporción.
-const RATIO = 640 / 346;
+import { Text, View } from 'react-native';
+import { makeStyles } from '../theme';
 
 /**
- * Marca Vokter: la V alada + el nombre, igual que en la barra de la web.
+ * Marca Fanáticos 360: "FANÁTICOS" en negra condensada y el "360" dentro de
+ * una placa. `tone="onGold"` es para encima del bloque dorado (texto oscuro y
+ * placa oscura); el normal va sobre fondo oscuro o claro.
  *
- * El PNG se compuso sobre negro (el resplandor azul lo necesita), así que en
- * modo claro no se retoca: se le pone detrás una placa oscura, como hace la
- * clase `.mark-plate` de la web. Conserva la marca intacta y lee como sello.
+ * `size`: 'hero' (inicio) · 'compact' (menú, barras).
  */
-export function VokterMark({ height = 22 }) {
-  const { isLight } = useTheme();
+export default function Logo({ size = 'compact', tone = 'default' }) {
+  const styles = useStyles();
+  const grande = size === 'hero';
+  const sobreOro = tone === 'onGold';
   return (
-    <View style={[styles.plate, isLight && styles.plateDark]}>
-      <Image
-        source={MARK}
-        style={{ height, width: height * RATIO }}
-        resizeMode="contain"
-        accessibilityIgnoresInvertColors
-      />
+    <View style={styles.row} accessibilityRole="header" accessibilityLabel="Fanáticos 360">
+      <Text style={[styles.word, grande && styles.wordBig, sobreOro && styles.wordOnGold]}>FANÁTICOS</Text>
+      <View style={[styles.plate, grande && styles.plateBig, sobreOro && styles.plateOnGold]}>
+        <Text style={[styles.num, grande && styles.numBig, sobreOro && styles.numOnGold]}>360</Text>
+      </View>
     </View>
   );
 }
 
-export default function Logo({ height = 22 }) {
-  const { colors } = useTheme();
-  return (
-    <View style={styles.row} accessibilityRole="header" accessibilityLabel="Vokter">
-      <VokterMark height={height} />
-      <Text style={[styles.word, { color: colors.foreground, fontSize: Math.round(height * 0.9) }]}>
-        Vokter
-      </Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  plate: { paddingVertical: 3, paddingHorizontal: 5, borderRadius: 10 },
-  plateDark: {
-    backgroundColor: '#0d0d10',
-    shadowColor: '#0a0a0e',
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  word: { fontWeight: '800', letterSpacing: -0.8 },
-});
+const useStyles = makeStyles((colors) => ({
+  row: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  word: { color: colors.foreground, fontSize: 20, fontWeight: '900', letterSpacing: -0.6 },
+  wordBig: { fontSize: 26 },
+  wordOnGold: { color: '#1a1405' },
+  plate: { backgroundColor: colors.accent, borderRadius: 9, paddingHorizontal: 7, paddingVertical: 1 },
+  plateBig: { borderRadius: 11, paddingHorizontal: 9 },
+  plateOnGold: { backgroundColor: '#1a1405' },
+  num: { color: colors.accentForeground, fontSize: 20, fontWeight: '900', letterSpacing: -0.6 },
+  numBig: { fontSize: 24 },
+  numOnGold: { color: '#f0bf3a' },
+}));

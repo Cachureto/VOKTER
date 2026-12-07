@@ -1,31 +1,30 @@
 {
   "expo": {
-    "name": "Vokter",
-    "slug": "vokter",
-    "scheme": "vokter",
-    "version": "1.1.0",
+    "name": "Fanáticos 360",
+    "slug": "fanaticos-360",
+    "scheme": "fanaticos360",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#050507",
+    "backgroundColor": "#0b0f15",
     "ios": {
       "supportsTablet": false
     },
     "android": {
-      "package": "com.vokter.app",
-      "versionCode": 2,
+      "package": "com.fanaticos360.app",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#09090b",
+        "backgroundColor": "#0b0f15",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.INTERNET",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.INTERNET"
       ],
       "blockedPermissions": [
+        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
@@ -34,15 +33,6 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Vokter usa la cámara solo para leer el código QR de autenticidad del producto.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false,
-          "barcodeScannerEnabled": true
-        }
-      ],
       [
         "expo-build-properties",
         {
@@ -55,9 +45,12 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "36cb665e-2ca7-4f58-a314-288fe6fa2202"
+        "projectId": "613c149d-0574-41ed-82af-c413991e7b5b"
       }
     },
-    "owner": "pipeeex"
+    "owner": "vokter",
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
   }
 }

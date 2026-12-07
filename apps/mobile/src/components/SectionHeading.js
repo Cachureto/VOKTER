@@ -1,41 +1,24 @@
-import { Pressable, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { makeStyles, useTheme } from '../theme';
-import FadeIn from './FadeIn';
+import { Text, View } from 'react-native';
+import { makeStyles } from '../theme';
+import Tap from './Tap';
 
-/** Encabezado de sección del inicio: "01 — Categorías" + título + enlace. */
-export default function SectionHeading({ eyebrow, title, description, linkLabel = 'Ver todo', onLink }) {
+/** Título de sección grande con un enlace dorado a la derecha. */
+export default function SectionHeading({ title, onLink, linkLabel = 'Ver todos', style }) {
   const styles = useStyles();
-  const { colors } = useTheme();
   return (
-    <FadeIn style={styles.wrap}>
-      <Text style={styles.eyebrow}>{eyebrow}</Text>
-      <View style={styles.row}>
-        <Text style={styles.title}>{title}</Text>
-        {onLink && (
-          <Pressable onPress={onLink} hitSlop={8} style={styles.link}>
-            <Text style={styles.linkText}>{linkLabel}</Text>
-            <Ionicons name="arrow-forward" size={14} color={colors.accent} />
-          </Pressable>
-        )}
-      </View>
-      {!!description && <Text style={styles.description}>{description}</Text>}
-    </FadeIn>
+    <View style={[styles.row, style]}>
+      <Text style={styles.title}>{title}</Text>
+      {onLink && (
+        <Tap onPress={onLink} hitSlop={10} scaleTo={0.92} accessibilityRole="link">
+          <Text style={styles.linkText}>{linkLabel}</Text>
+        </Tap>
+      )}
+    </View>
   );
 }
 
 const useStyles = makeStyles((colors) => ({
-  wrap: { marginBottom: 16 },
-  eyebrow: {
-    color: colors.accent,
-    fontSize: 11,
-    letterSpacing: 1.8,
-    textTransform: 'uppercase',
-    fontFamily: 'monospace',
-  },
-  row: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginTop: 8 },
-  title: { flex: 1, color: colors.foreground, fontSize: 25, fontWeight: '800', letterSpacing: -0.9, lineHeight: 29 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingBottom: 3 },
-  linkText: { color: colors.accent, fontSize: 13.5, fontWeight: '600' },
-  description: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6 },
+  row: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 },
+  title: { flex: 1, color: colors.foreground, fontSize: 22, fontWeight: '800', letterSpacing: -0.6 },
+  linkText: { color: colors.accent, fontSize: 13.5, fontWeight: '700' },
 }));
